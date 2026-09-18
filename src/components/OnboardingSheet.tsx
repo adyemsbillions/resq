@@ -1,6 +1,5 @@
 import * as Location from 'expo-location';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
-import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,8 +10,22 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { isWakeWordSupported } from '@/hooks/useWakeWordListener';
 import { ensureNotificationPermission } from '@/services/notificationService';
 import { useResQ } from '@/context/ResQProvider';
+
+// Same lazy-load-and-tolerate-failure approach as useWakeWordListener.ts —
+// see the comment there for why this can't be a plain static import.
+type SpeechRecognitionModule = typeof import('expo-speech-recognition');
+let SpeechRecognition: SpeechRecognitionModule | null = null;
+if (isWakeWordSupported) {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    SpeechRecognition = require('expo-speech-recognition') as SpeechRecognitionModule;
+  } catch {
+    SpeechRecognition = null;
+  }
+}
 
 export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone: () => void }) {
   const theme = useTheme();
@@ -24,12 +37,12 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
     setGranting(true);
     const location = await Location.requestForegroundPermissionsAsync();
     const mic = await requestRecordingPermissionsAsync();
-    const speech = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    const speech = SpeechRecognition ? await SpeechRecognition.ExpoSpeechRecognitionModule.requestPermissionsAsync() : null;
     const notif = await ensureNotificationPermission();
     setGrants({
       location: !!location.granted,
       mic: !!mic.granted,
-      speech: !!speech.granted,
+      speech: !!speech?.granted,
       notifications: notif,
     });
     setGranting(false);
@@ -68,6 +81,13 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
                 <GrantLine ok={grants.speech} label="Speech recognition" />
                 <GrantLine ok={grants.notifications} label="Notifications" />
               </View>
+              {!isWakeWordSupported ? (
+                <ThemedText type="small" themeColor="textSecondary" style={{ marginTop: Spacing.one }}>
+                  Speech recognition is greyed out because this is running in Expo Go — build a dev
+                  client (see the README) to turn on wake-phrase detection. Everything else here works
+                  fine in Expo Go.
+                </ThemedText>
+              ) : null}
             </SectionCard>
 
             <SectionCard

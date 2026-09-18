@@ -70,7 +70,9 @@
         {
           "microphonePermission": "RESQ needs the microphone to detect your wake phrase.",
           "speechRecognitionPermission": "RESQ uses speech recognition to detect your wake phrase.",
-          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
         }
       ],
       [
@@ -78,7 +80,8 @@
         {
           "color": "#E11D2E"
         }
-      ]
+      ],
+      "expo-mail-composer"
     ],
     "experiments": {
       "typedRoutes": true,

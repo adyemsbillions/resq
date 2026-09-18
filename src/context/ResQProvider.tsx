@@ -1,4 +1,3 @@
-import * as Notifications from 'expo-notifications';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSilentRecorder } from '@/hooks/useSilentRecorder';
@@ -10,6 +9,7 @@ import { captureLocation } from '@/services/locationService';
 import {
   ACTION_RECORD,
   ACTION_SOS,
+  addNotificationActionListener,
   dismissListeningNotification,
   showListeningNotification,
 } from '@/services/notificationService';
@@ -170,15 +170,14 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
   }, [settings.wakeListeningEnabled]);
 
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const action = response.actionIdentifier;
+    const unsubscribe = addNotificationActionListener((action) => {
       if (action === ACTION_SOS) {
         triggerSOS('notification');
       } else if (action === ACTION_RECORD) {
         startSilentRecording('notification');
       }
     });
-    return () => sub.remove();
+    return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [triggerSOS, startSilentRecording]);
 

@@ -1,8 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ExpoSpeechRecognitionModule,
-  useSpeechRecognitionEvent,
-} from 'expo-speech-recognition';
 
 import { normalizePhrase } from '@/services/settingsService';
 
@@ -16,19 +12,71 @@ interface Options {
   onRecordPhrase: () => void;
 }
 
+interface WakeWordState {
+  isListening: boolean;
+  error: string | null;
+}
+
+/**
+ * expo-speech-recognition ships real native Android/iOS code, which Expo Go
+ * never contains for third-party modules — so `require`-ing it there throws
+ * immediately. We load it once, lazily, and pick which hook implementation
+ * to export based on whether it worked. That choice is made a single time
+ * at module-evaluation, not per render, so whichever implementation ends up
+ * exported still satisfies the Rules of Hooks (it calls the same hooks in
+ * the same order every render for the lifetime of the app) — this is what
+ * lets the rest of RESQ run fine in Expo Go for day-to-day preview, with
+ * only this one feature reporting itself as unavailable instead of taking
+ * the whole app down.
+ */
+type SpeechRecognitionModule = typeof import('expo-speech-recognition');
+
+let SpeechRecognition: SpeechRecognitionModule | null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  SpeechRecognition = require('expo-speech-recognition') as SpeechRecognitionModule;
+} catch (error) {
+  console.warn(
+    '[wakeword] expo-speech-recognition has no native module here (Expo Go, most likely) — ' +
+      'wake-phrase detection is disabled. Build a dev client (npx expo run:android, or an EAS ' +
+      'development build) to use it.',
+    error,
+  );
+  SpeechRecognition = null;
+}
+
+export const isWakeWordSupported = SpeechRecognition !== null;
+
+function useUnsupportedWakeWordListener({ enabled }: Options): WakeWordState {
+  return {
+    isListening: false,
+    error: enabled
+      ? 'Wake-phrase detection needs a dev client build — this preview is running under Expo Go.'
+      : null,
+  };
+}
+
 /**
  * Foreground wake-phrase listener built on the device's speech recognizer.
  *
- * Important honesty about what this can and can't do: iOS and Android both
- * suspend microphone access for background apps, so this only listens while
- * RESQ is open and on screen (screen can be off if the OS allows background
- * audio, but neither platform guarantees that for a third-party app without
- * a paid always-on wake-word engine like Picovoice Porcupine). Treat this as
- * the "app is open in your pocket / on a table" trigger, and treat the
- * manual SOS button and the notification action buttons as the reliable
- * trigger for every other situation.
+ * Important honesty about what this can and can't do even with a dev
+ * client: iOS and Android both suspend microphone access for background
+ * apps, so this only listens while RESQ is open and on screen (screen can
+ * be off if the OS allows background audio, but neither platform guarantees
+ * that for a third-party app without a paid always-on wake-word engine like
+ * Picovoice Porcupine). Treat this as the "app is open in your pocket / on
+ * a table" trigger, and treat the manual SOS button and the notification
+ * action buttons as the reliable trigger for every other situation.
  */
-export function useWakeWordListener({ enabled, sosPhrase, recordPhrase, onSosPhrase, onRecordPhrase }: Options) {
+function useSupportedWakeWordListener({
+  enabled,
+  sosPhrase,
+  recordPhrase,
+  onSosPhrase,
+  onRecordPhrase,
+}: Options): WakeWordState {
+  const { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } = SpeechRecognition!;
+
   const [isListening, setIsListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastTriggerRef = useRef<{ sos: number; record: number }>({ sos: 0, record: 0 });
@@ -57,7 +105,7 @@ export function useWakeWordListener({ enabled, sosPhrase, recordPhrase, onSosPhr
       setError('Could not start the speech recognizer on this device/build.');
       console.warn('[wakeword] start failed', e);
     }
-  }, []);
+  }, [ExpoSpeechRecognitionModule]);
 
   const stop = useCallback(() => {
     try {
@@ -65,7 +113,7 @@ export function useWakeWordListener({ enabled, sosPhrase, recordPhrase, onSosPhr
     } catch {
       // no-op — already stopped
     }
-  }, []);
+  }, [ExpoSpeechRecognitionModule]);
 
   useSpeechRecognitionEvent('start', () => setIsListening(true));
 
@@ -116,3 +164,7 @@ export function useWakeWordListener({ enabled, sosPhrase, recordPhrase, onSosPhr
 
   return { isListening, error };
 }
+
+export const useWakeWordListener = isWakeWordSupported
+  ? useSupportedWakeWordListener
+  : useUnsupportedWakeWordListener;
