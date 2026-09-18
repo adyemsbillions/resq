@@ -1,180 +1,162 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ExternalLink } from '@/components/external-link';
+import { ContactRow } from '@/components/ContactRow';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { SectionCard } from '@/components/SectionCard';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
+import { addContact, removeContact } from '@/services/contactsService';
+import { ContactRole } from '@/types';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
+const ROLES: { key: ContactRole; label: string }[] = [
+  { key: 'primary', label: 'Primary' },
+  { key: 'contact', label: 'Contact' },
+  { key: 'police', label: 'Police' },
+];
+
+export default function ContactsScreen() {
   const theme = useTheme();
+  const { contacts, refreshContacts } = useResQ();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<ContactRole>('contact');
+  const [saving, setSaving] = useState(false);
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+  const canSave = name.trim().length > 0 && (phone.trim().length > 0 || (role === 'police' && email.trim().length > 0));
+
+  const handleAdd = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    try {
+      await addContact({ name: name.trim(), phone: phone.trim(), email: email.trim() || undefined, role });
+      setName('');
+      setPhone('');
+      setEmail('');
+      setRole('contact');
+      await refreshContacts();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemove = (id: string, name: string) => {
+    Alert.alert('Remove contact', `Remove ${name} from your emergency contacts?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          await removeContact(id);
+          await refreshContacts();
+        },
+      },
+    ]);
+  };
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
+    <ThemedView style={styles.container}>
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <ThemedText type="title" style={styles.title}>
+            Contacts
+          </ThemedText>
+          <ThemedText themeColor="textSecondary">
+            Everyone below (except Police) receives your SOS alert. Police contacts only get formal reports
+            you send from an incident in History.
           </ThemedText>
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
+          <SectionCard title="Add a contact">
+            <TextInput
+              placeholder="Full name"
+              placeholderTextColor={theme.textSecondary}
+              value={name}
+              onChangeText={setName}
+              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+            />
+            <TextInput
+              placeholder="Phone number"
+              placeholderTextColor={theme.textSecondary}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+            />
+            <TextInput
+              placeholder="Email (optional, required for police reports)"
+              placeholderTextColor={theme.textSecondary}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+            />
+            <View style={styles.roleRow}>
+              {ROLES.map((r) => (
+                <ThemedText
+                  key={r.key}
+                  type="smallBold"
+                  onPress={() => setRole(r.key)}
+                  style={[
+                    styles.roleChip,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: role === r.key ? theme.text : 'transparent',
+                      color: role === r.key ? theme.background : theme.text,
+                    },
+                  ]}>
+                  {r.label}
+                </ThemedText>
+              ))}
+            </View>
+            <PrimaryButton label="Add contact" variant="safe" disabled={!canSave} loading={saving} onPress={handleAdd} />
+          </SectionCard>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
+          <SectionCard title={`Saved (${contacts.length})`}>
+            {contacts.length === 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                No contacts yet. Add your first one above.
               </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
-
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+            ) : (
+              contacts.map((c) => <ContactRow key={c.id} contact={c} onRemove={() => handleRemove(c.id, c.name)} />)
+            )}
+          </SectionCard>
+        </ScrollView>
+      </SafeAreaView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
-    flex: 1,
-  },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  container: {
+  container: { flex: 1 },
+  safeArea: { flex: 1, alignItems: 'center' },
+  scroll: {
+    width: '100%',
     maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
+    paddingBottom: BottomTabInset + Spacing.four,
+    gap: Spacing.four,
   },
-  collapsibleContent: {
-    alignItems: 'center',
+  title: { fontSize: 34, lineHeight: 38 },
+  input: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.medium,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    fontSize: 16,
   },
-  imageTutorial: {
-    width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+  roleRow: { flexDirection: 'row', gap: Spacing.two },
+  roleChip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one,
+    overflow: 'hidden',
   },
 });

@@ -1,56 +1,62 @@
-# Welcome to your Expo app 👋
+# RESQ
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A personal-safety app: say a wake phrase and RESQ silently sends your location to your emergency
+contacts, say a second phrase and it silently records audio, and you can file a formal report to
+police or another authority straight from an incident's history — all built on React Native + Expo.
 
-## Get started
+## What's actually implemented
 
-1. Install dependencies
+- **Emergency contacts** — add/remove contacts with a role (primary, contact, police), stored on-device.
+- **Location capture** — GPS fix on trigger, with a last-known-location fallback if the fix times out.
+- **SOS alert** — hold-to-send button on Home, a wake phrase, or a notification action button all
+  trigger the same flow: capture location → build a message → send it.
+- **Silent recording** — a second wake phrase (or a button) starts an audio recording, saved on-device
+  and attachable to a police report.
+- **History** — every incident, with its status, is logged locally and can be reopened to file a report.
+- **Settings** — customize both wake phrases, the silent-delivery webhook, and the police report email.
 
-   ```bash
-   npm install
-   ```
+## What "silent" really means here — read this before you ship it
 
-2. Start the app
+Neither iOS nor Android lets a third-party app send an SMS with zero user interaction. That's an
+OS-level anti-abuse restriction with no entitlement that lifts it, not a limitation of this codebase.
+So RESQ implements silence the only way that's actually available:
 
-   ```bash
-   npx expo start
-   ```
+1. **With a webhook configured** (Settings → "Silent delivery webhook"): the alert is POSTed over the
+   network with no UI shown at all, and your own backend relays it via a real SMS API (Termii, Twilio,
+   etc). This is genuinely silent end to end. See `/backend` for a minimal example server.
+2. **Without a webhook**: RESQ opens the phone's message app pre-filled to every contact. The person
+   has to tap send once — not silent, but it works immediately, with no server to run.
 
-In the output, you'll find options to open the app in a
+Wake-phrase detection itself only runs while RESQ is open on screen — mobile OSes suspend microphone
+access for backgrounded apps, and always-on background wake-word detection needs a paid engine like
+Picovoice Porcupine with its own native integration (not included here). For every other moment,
+use the hold-to-send SOS button on Home, or the "Send SOS now" action on the persistent "RESQ is
+listening" notification, which works even if the app isn't in the foreground.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Getting it running
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+This app uses native modules (speech recognition, audio, contacts, location, notifications), so it
+**will not run in Expo Go** — you need a custom dev client.
 
 ```bash
-npm run reset-project
+npm install
+npx expo install expo-audio expo-location expo-contacts expo-sms expo-mail-composer expo-notifications expo-haptics expo-file-system   # confirms SDK-correct versions
+npx expo prebuild
+npx expo run:android   # or: npx expo run:ios
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Grant the permissions RESQ's onboarding screen asks for on first launch — location, microphone,
+speech recognition, and notifications are all required for the core features to work.
 
-### Other setup steps
+## Project layout
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```
+src/
+  app/            expo-router screens (index=Home, explore=Contacts, history, settings)
+  components/     UI building blocks (StatusRing, SectionCard, PrimaryButton, ...)
+  context/        ResQProvider — the single place that wires wake-word + recorder + alerts together
+  hooks/          useWakeWordListener, useSilentRecorder
+  services/       storage-backed logic: contacts, incidents, location, alerts, reports, recordings
+  types/          shared TypeScript types
+backend/          example server for genuinely silent SMS delivery
+```

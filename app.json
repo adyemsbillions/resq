@@ -8,7 +8,13 @@
     "scheme": "resq",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "RESQ needs your location to include it in an SOS alert.",
+        "NSMicrophoneUsageDescription": "RESQ needs the microphone to detect your wake phrase and to record silently during an incident.",
+        "NSSpeechRecognitionUsageDescription": "RESQ uses speech recognition to detect your wake phrase.",
+        "NSContactsUsageDescription": "RESQ can import a contact so you don't have to retype their number."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +23,15 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "RECORD_AUDIO",
+        "READ_CONTACTS",
+        "POST_NOTIFICATIONS",
+        "INTERNET"
+      ]
     },
     "web": {
       "output": "static",
@@ -31,6 +45,38 @@
           "backgroundColor": "#208AEF",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "RESQ needs your location to include it in an SOS alert."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "RESQ needs the microphone to record silently during an incident."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "RESQ can import a contact so you don't have to retype their number."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "RESQ needs the microphone to detect your wake phrase.",
+          "speechRecognitionPermission": "RESQ uses speech recognition to detect your wake phrase.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#E11D2E"
         }
       ]
     ],
