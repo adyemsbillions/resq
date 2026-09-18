@@ -55,13 +55,16 @@ export default function HomeScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
-            <View>
-              <ThemedText type="title" style={styles.title}>
+            <View style={styles.headerText}>
+              <ThemedText type="title" style={styles.title} numberOfLines={1}>
                 RESQ
               </ThemedText>
-              <ThemedText themeColor="textSecondary">
+              <ThemedText themeColor="textSecondary" numberOfLines={2}>
                 {armed ? 'Armed — listening for your wake phrase' : 'Disarmed'}
               </ThemedText>
             </View>
@@ -71,7 +74,10 @@ export default function HomeScreen() {
                 { backgroundColor: armed ? theme.safeSoft : theme.backgroundElement, borderColor: theme.border },
               ]}>
               <View style={[styles.dot, { backgroundColor: armed ? theme.safe : theme.textSecondary }]} />
-              <ThemedText type="small" style={{ color: armed ? theme.safeStrong : theme.textSecondary }}>
+              <ThemedText
+                type="small"
+                numberOfLines={1}
+                style={{ color: armed ? theme.safeStrong : theme.textSecondary }}>
                 {armed ? (isListening ? 'Listening' : 'Starting…') : 'Off'}
               </ThemedText>
               <Switch
@@ -131,10 +137,10 @@ export default function HomeScreen() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.stat}>
-      <ThemedText type="subtitle" style={styles.statValue}>
+      <ThemedText type="subtitle" style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
         {value}
       </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
         {label}
       </ThemedText>
     </View>
@@ -144,6 +150,13 @@ function Stat({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
+  // The ScrollView's outer `style` (not just contentContainerStyle) must be
+  // explicitly bounded to 100% width. Without it, sitting inside a parent
+  // that uses alignItems:'center' (shrink-to-content on the cross axis)
+  // lets the ScrollView size itself off its own unwrapped content instead of
+  // the screen — which is what was pushing long paragraphs and rows past
+  // the right edge of the device instead of wrapping them.
+  scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -153,14 +166,17 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginTop: Spacing.three,
     gap: Spacing.two,
   },
+  headerText: { flexShrink: 1, minWidth: 0, flexBasis: 140 },
   title: { fontSize: 34, lineHeight: 38 },
   pill: {
     flexDirection: 'row',
+    flexShrink: 0,
     alignItems: 'center',
     gap: Spacing.one,
     paddingVertical: Spacing.one,
@@ -170,7 +186,7 @@ const styles = StyleSheet.create({
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
   ringWrap: { alignItems: 'center', paddingVertical: Spacing.four },
-  statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  stat: { alignItems: 'center', gap: 2 },
+  statsRow: { flexDirection: 'row' },
+  stat: { flex: 1, alignItems: 'center', gap: 2, minWidth: 0, paddingHorizontal: Spacing.one },
   statValue: { fontSize: 24, lineHeight: 28 },
 });

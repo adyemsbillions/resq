@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { ActivityIndicator, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
@@ -12,10 +13,11 @@ interface Props {
   variant?: Variant;
   disabled?: boolean;
   loading?: boolean;
+  icon?: keyof typeof Ionicons.glyphMap;
   style?: ViewStyle;
 }
 
-export function PrimaryButton({ label, onPress, variant = 'neutral', disabled, loading, style }: Props) {
+export function PrimaryButton({ label, onPress, variant = 'neutral', disabled, loading, icon, style }: Props) {
   const theme = useTheme();
 
   const backgrounds: Record<Variant, string> = {
@@ -48,9 +50,15 @@ export function PrimaryButton({ label, onPress, variant = 'neutral', disabled, l
       {loading ? (
         <ActivityIndicator color={textColors[variant]} />
       ) : (
-        <ThemedText type="smallBold" style={{ color: textColors[variant] }}>
-          {label}
-        </ThemedText>
+        <View style={styles.content}>
+          <ThemedText
+            type="smallBold"
+            numberOfLines={1}
+            style={{ color: textColors[variant], flexShrink: 1 }}>
+            {label}
+          </ThemedText>
+          {icon ? <Ionicons name={icon} size={18} color={textColors[variant]} /> : null}
+        </View>
       )}
     </Pressable>
   );
@@ -63,5 +71,12 @@ const styles = StyleSheet.create({
     borderRadius: Radius.medium,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    maxWidth: '100%',
   },
 });

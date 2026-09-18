@@ -54,7 +54,10 @@ export default function HistoryScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}>
           <ThemedText type="title" style={styles.title}>
             History
           </ThemedText>
@@ -113,6 +116,10 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
+  // See the same field in index.tsx: the ScrollView's outer `style` must be
+  // bounded, or a parent with alignItems:'center' lets it size off its own
+  // unwrapped content and push text past the screen edge instead of wrapping.
+  scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,

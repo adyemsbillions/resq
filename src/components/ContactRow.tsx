@@ -26,8 +26,10 @@ export function ContactRow({ contact, onRemove }: { contact: EmergencyContact; o
         />
       </View>
       <View style={styles.info}>
-        <ThemedText type="smallBold">{contact.name}</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="smallBold" numberOfLines={1} ellipsizeMode="tail">
+          {contact.name}
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} ellipsizeMode="tail">
           {ROLE_LABEL[contact.role]} · {contact.phone}
         </ThemedText>
       </View>

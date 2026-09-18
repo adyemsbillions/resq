@@ -40,7 +40,10 @@ export default function SettingsScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}>
           <ThemedText type="title" style={styles.title}>
             Settings
           </ThemedText>
@@ -111,6 +114,14 @@ export default function SettingsScreen() {
               /backend folder in this project for a starting server you can deploy.
             </ThemedText>
           </SectionCard>
+
+          <SectionCard title="Welcome walkthrough" subtitle="Replays the intro screens shown on first launch.">
+            <PrimaryButton
+              label="Preview onboarding"
+              variant="outline"
+              onPress={() => saveSettings({ onboardingComplete: false })}
+            />
+          </SectionCard>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -155,6 +166,10 @@ function Field({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
+  // See the same field in index.tsx: the ScrollView's outer `style` must be
+  // bounded, or a parent with alignItems:'center' lets it size off its own
+  // unwrapped content and push text past the screen edge instead of wrapping.
+  scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,

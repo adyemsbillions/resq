@@ -62,7 +62,10 @@ export default function ContactsScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.scrollFlex}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}>
           <ThemedText type="title" style={styles.title}>
             Contacts
           </ThemedText>
@@ -135,6 +138,10 @@ export default function ContactsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
+  // See the same field in index.tsx: the ScrollView's outer `style` must be
+  // bounded, or a parent with alignItems:'center' lets it size off its own
+  // unwrapped content and push text past the screen edge instead of wrapping.
+  scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -151,7 +158,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     fontSize: 16,
   },
-  roleRow: { flexDirection: 'row', gap: Spacing.two },
+  roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   roleChip: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.pill,

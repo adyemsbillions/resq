@@ -1,20 +1,39 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 /**
- * expo-notifications throws as soon as it's imported inside Expo Go on
- * newer SDKs ("removed from Expo Go... use a development build"). RESQ
- * needs a dev client anyway for speech recognition/audio/etc, but a stray
- * launch under Expo Go shouldn't take the whole app down over a feature
- * that's genuinely optional (the manual SOS button still works without
- * it) — so this is loaded lazily and every export below no-ops safely if
- * it isn't there.
+ * expo-notifications reports "removed from Expo Go" through its own
+ * internal channel the moment it's touched there — not a plain catchable
+ * JS throw, so wrapping the require() in try/catch doesn't actually stop
+ * it. The only reliable fix is to never call into the module at all when
+ * we're running inside Expo Go, which we can tell in advance via
+ * Constants.appOwnership (this is 'expo' only for the Expo Go app itself,
+ * never for a real dev client or standalone build). RESQ needs a dev
+ * client anyway for speech recognition/audio/etc, but a stray Expo Go
+ * launch shouldn't take the whole app down over a feature that's
+ * genuinely optional (the manual SOS button still works without it) — so
+ * every export below no-ops safely when this module isn't touched.
  */
 type NotificationsModule = typeof import('expo-notifications');
+
+const isExpoGo = Constants.appOwnership === 'expo';
 
 let notificationsModule: NotificationsModule | null | undefined;
 
 function getNotifications(): NotificationsModule | null {
   if (notificationsModule !== undefined) return notificationsModule;
+
+  if (isExpoGo) {
+    console.warn(
+      '[notifications] running under Expo Go — expo-notifications is skipped entirely (it reports ' +
+        'itself as unavailable through a channel that bypasses try/catch here). The "RESQ is ' +
+        'listening" notification and its action buttons are disabled until you build a dev client ' +
+        '(npx expo run:android).',
+    );
+    notificationsModule = null;
+    return notificationsModule;
+  }
+
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     notificationsModule = require('expo-notifications') as NotificationsModule;
@@ -27,22 +46,40 @@ function getNotifications(): NotificationsModule | null {
       }),
     });
   } catch (error) {
-    console.warn(
-      '[notifications] expo-notifications is unavailable in this runtime (likely Expo Go) — ' +
-        'the "RESQ is listening" notification and its action buttons are disabled. Build a dev ' +
-        'client (npx expo run:android) to enable them.',
-      error,
-    );
+    console.warn('[notifications] expo-notifications is unavailable in this runtime.', error);
     notificationsModule = null;
   }
   return notificationsModule;
 }
 
+// Two different "channel" concepts meet here, both worth naming explicitly:
+// RESQ_CATEGORY is expo-notifications' cross-platform abstraction for a
+// notification's action buttons (iOS calls this a "category"; Android calls
+// it an "action"). RESQ_CHANNEL_ID is the Android-only concept of a
+// *notification channel* — every Android 8+ notification belongs to one,
+// and it's what the user sees and controls in system notification settings
+// (importance, sound, whether it can show on the lock screen). Skipping it
+// isn't a crash risk — Android auto-creates a default channel — but that
+// default is low-importance, so RESQ defines its own at HIGH importance to
+// make sure the listening notification and its action buttons reliably
+// show up instead of getting silently demoted.
 export const RESQ_CATEGORY = 'resq-listening';
+export const RESQ_CHANNEL_ID = 'resq-listening-channel';
 export const ACTION_SOS = 'resq-sos-now';
 export const ACTION_RECORD = 'resq-record-now';
 
 let listeningNotificationId: string | null = null;
+let channelReady = false;
+
+async function ensureAndroidChannel(Notifications: NotificationsModule): Promise<void> {
+  if (Platform.OS !== 'android' || channelReady) return;
+  await Notifications.setNotificationChannelAsync(RESQ_CHANNEL_ID, {
+    name: 'RESQ listening & alerts',
+    importance: Notifications.AndroidImportance.HIGH,
+    lightColor: '#E11D2E',
+  });
+  channelReady = true;
+}
 
 export async function ensureNotificationPermission(): Promise<boolean> {
   const Notifications = getNotifications();
@@ -75,6 +112,7 @@ export async function showListeningNotification(): Promise<void> {
   if (!Notifications) return;
   const granted = await ensureNotificationPermission();
   if (!granted) return;
+  await ensureAndroidChannel(Notifications);
   await registerResqCategory();
   await dismissListeningNotification();
   listeningNotificationId = await Notifications.scheduleNotificationAsync({
@@ -82,6 +120,7 @@ export async function showListeningNotification(): Promise<void> {
       title: 'RESQ is listening',
       body: 'Say your SOS phrase, or tap below to trigger it manually.',
       categoryIdentifier: RESQ_CATEGORY,
+      ...(Platform.OS === 'android' ? { channelId: RESQ_CHANNEL_ID } : null),
       sticky: Platform.OS === 'android',
       autoDismiss: false,
     },

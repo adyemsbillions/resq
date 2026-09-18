@@ -37,13 +37,13 @@ export function IncidentRow({ incident, onPress }: { incident: Incident; onPress
         <Ionicons name={KIND_ICON[incident.kind]} size={18} color={theme.danger} />
       </View>
       <View style={styles.info}>
-        <ThemedText type="smallBold">
+        <ThemedText type="smallBold" numberOfLines={1} ellipsizeMode="tail">
           {incident.kind === 'sos' ? 'SOS alert' : incident.kind === 'recording' ? 'Silent recording' : 'Police report'}
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} ellipsizeMode="tail">
           {new Date(incident.createdAt).toLocaleString()} · via {incident.triggeredBy}
         </ThemedText>
-        <ThemedText type="small" style={{ color: statusColor }}>
+        <ThemedText type="small" numberOfLines={1} style={{ color: statusColor }}>
           {STATUS_LABEL[incident.status]}
         </ThemedText>
       </View>
