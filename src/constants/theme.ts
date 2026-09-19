@@ -93,3 +93,28 @@ export const Radius = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/**
+ * Elevation presets — the one piece of visual depth this app was missing.
+ * Every card, button and floating control used a flat fill + hairline
+ * border and nothing else, which is what reads as "generic/AI-generated"
+ * at a glance. iOS gets a real shadow; Android gets its elevation
+ * equivalent (shadow* properties are silently ignored there).
+ */
+const isAndroid = Platform.OS === 'android';
+
+export const Shadows = {
+  none: {},
+  card: isAndroid
+    ? { elevation: 2 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 16 },
+  button: isAndroid
+    ? { elevation: 4 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.16, shadowRadius: 10 },
+  buttonPressed: isAndroid
+    ? { elevation: 1 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3 },
+  raised: isAndroid
+    ? { elevation: 10 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.18, shadowRadius: 30 },
+} as const;

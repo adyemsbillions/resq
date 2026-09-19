@@ -9,6 +9,11 @@ export interface AlertOutcome {
   error?: string;
 }
 
+/** Attempts before giving up on the relay — an SOS is worth retrying. */
+const SEND_ATTEMPTS = 3;
+const ATTEMPT_TIMEOUT_MS = 10000;
+const RETRY_DELAY_MS = 1200;
+
 export function buildAlertMessage(location: IncidentLocation | null, note?: string): string {
   const lines = ['RESQ SOS — this is an automated emergency alert.'];
   if (note) lines.push(note);
@@ -21,48 +26,95 @@ export function buildAlertMessage(location: IncidentLocation | null, note?: stri
   return lines.join('\n');
 }
 
-/**
- * Sends the alert through a backend webhook, silently, with no UI shown to
- * the user. This is the ONLY way to make an SOS truly silent on both iOS and
- * Android: neither OS lets a third-party app send SMS without the user
- * tapping "send" in a composer, so a real deployment needs a backend that
- * receives this POST and relays it via an SMS/API provider (Twilio, Termii,
- * etc — see /backend in this repo for a starting point).
- */
-async function sendViaWebhook(
-  webhookUrl: string,
-  payload: Record<string, unknown>,
-): Promise<boolean> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    return response.ok;
-  } catch (error) {
-    console.warn('[alert] webhook send failed', error);
-    return false;
-  }
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface RelayResult {
+  ok: boolean;
+  error?: string;
 }
 
 /**
- * Fallback path when no webhook is configured or it failed: opens the native
- * SMS composer prefilled to every recipient. NOT silent — the person needs
- * to tap send once — but it works with zero backend and no extra native
- * code, so the app is still useful the moment it's installed.
+ * Sends the alert through the RESQ backend, silently, with no UI shown to
+ * the user. This is the ONLY automatic delivery path, on purpose: the entire
+ * point of RESQ is that a person in trouble says a phrase and help is
+ * notified without them touching the phone again. Neither iOS nor Android
+ * lets an app send SMS directly without a composer tap, so the backend
+ * (backend/php in this repo) holds the SMS credentials and does the sending.
  */
-async function sendViaComposer(recipients: EmergencyContact[], message: string): Promise<boolean> {
+async function sendViaRelay(
+  webhookUrl: string,
+  payload: Record<string, unknown>,
+  authToken?: string,
+): Promise<RelayResult> {
+  let lastError = 'The alert could not be delivered.';
+
+  for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt += 1) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : null),
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+
+      if (response.ok) return { ok: true };
+
+      // 401 means the saved session is no longer valid — retrying can't fix
+      // that, so fail fast with something the person can actually act on.
+      if (response.status === 401) {
+        return { ok: false, error: 'Your RESQ session expired. Open Settings and sign in again.' };
+      }
+
+      let detail = `Server responded ${response.status}.`;
+      try {
+        const body = await response.json();
+        if (body && typeof body.error === 'string') detail = body.error;
+      } catch {
+        // response wasn't JSON — keep the status-code message
+      }
+      lastError = detail;
+    } catch (error) {
+      console.warn(`[alert] relay attempt ${attempt} failed`, error);
+      lastError = 'Could not reach the RESQ server — check the phone’s internet connection.';
+    }
+
+    if (attempt < SEND_ATTEMPTS) await sleep(RETRY_DELAY_MS * attempt);
+  }
+
+  return { ok: false, error: lastError };
+}
+
+/**
+ * Opens the native SMS composer prefilled to every recipient. This is NOT
+ * part of the automatic SOS path any more — it used to fire whenever the
+ * relay failed, which meant a "silent" SOS would pop a compose screen and
+ * sit there waiting for a tap that a person in danger may never be able to
+ * give. It is now only reachable when someone deliberately chooses to resend
+ * a failed alert by hand from History.
+ */
+export async function sendViaComposer(
+  recipients: EmergencyContact[],
+  message: string,
+): Promise<AlertOutcome> {
   const available = await SMS.isAvailableAsync();
-  if (!available) return false;
+  if (!available) {
+    return { channel: 'local-only', status: 'failed', error: 'SMS is not available on this device.' };
+  }
   const numbers = recipients.map((c) => c.phone).filter(Boolean);
-  if (numbers.length === 0) return false;
+  if (numbers.length === 0) {
+    return { channel: 'local-only', status: 'failed', error: 'No contacts with a phone number.' };
+  }
   const { result } = await SMS.sendSMSAsync(numbers, message);
-  return result === 'sent' || result === 'unknown';
+  if (result === 'sent' || result === 'unknown') {
+    return { channel: 'sms-composer', status: 'sent' };
+  }
+  return { channel: 'sms-composer', status: 'failed', error: 'The message was not sent.' };
 }
 
 export async function sendSilentAlert(params: {
@@ -71,34 +123,44 @@ export async function sendSilentAlert(params: {
   message: string;
   location: IncidentLocation | null;
   incidentId: string;
+  authToken?: string;
 }): Promise<AlertOutcome> {
-  const { webhookUrl, recipients, message, location, incidentId } = params;
+  const { webhookUrl, recipients, message, location, incidentId, authToken } = params;
 
-  if (webhookUrl) {
-    const ok = await sendViaWebhook(webhookUrl, {
+  if (recipients.length === 0) {
+    return {
+      channel: 'local-only',
+      status: 'failed',
+      error: 'No emergency contacts yet — add one in the Contacts tab.',
+    };
+  }
+
+  if (!webhookUrl) {
+    return {
+      channel: 'local-only',
+      status: 'failed',
+      error: 'No delivery server configured. Sign in again, or set the webhook URL in Settings.',
+    };
+  }
+
+  const result = await sendViaRelay(
+    webhookUrl,
+    {
+      type: 'sos-alert',
       incidentId,
       message,
       location,
       contacts: recipients.map((c) => ({ name: c.name, phone: c.phone, email: c.email })),
       sentAt: Date.now(),
-    });
-    if (ok) return { channel: 'webhook', status: 'sent' };
-  }
+    },
+    authToken,
+  );
 
-  const composerOk = await sendViaComposer(recipients, message);
-  if (composerOk) {
-    return {
-      channel: 'sms-composer',
-      status: 'partial',
-      error: webhookUrl
-        ? 'Webhook delivery failed; opened the SMS composer as a fallback (requires a tap to send).'
-        : 'No webhook configured; opened the SMS composer (requires a tap to send).',
-    };
-  }
+  if (result.ok) return { channel: 'webhook', status: 'sent' };
 
-  return {
-    channel: 'local-only',
-    status: 'failed',
-    error: 'Could not reach the webhook and SMS is unavailable on this device. The incident was logged locally only.',
-  };
+  // Deliberately NOT falling back to the SMS composer here. A failed SOS is
+  // logged and surfaced in History where it can be resent by hand; silently
+  // swapping in a screen that needs a tap would be worse than useless in the
+  // situation this app exists for.
+  return { channel: 'local-only', status: 'failed', error: result.error };
 }

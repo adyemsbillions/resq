@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -37,6 +37,17 @@ export default function SettingsScreen() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const signOut = () => {
+    Alert.alert('Sign out', 'You will need to verify your phone number again to use RESQ.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: () => saveSettings({ authToken: undefined, phone: undefined }),
+      },
+    ]);
+  };
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
@@ -44,9 +55,14 @@ export default function SettingsScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title" style={styles.title}>
-            Settings
+          <ThemedText type="title">Settings</ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.headerSubtitle}>
+            Your account, phrases, and how alerts get delivered.
           </ThemedText>
+
+          <SectionCard title="Account" subtitle={settings.phone ? `Signed in as ${settings.phone}` : 'Not signed in'}>
+            <PrimaryButton label="Sign out" variant="outline" onPress={signOut} />
+          </SectionCard>
 
           <SectionCard title="Wake-phrase listening">
             <View style={styles.switchRow}>
@@ -178,7 +194,7 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
   },
-  title: { fontSize: 34, lineHeight: 38 },
+  headerSubtitle: { marginTop: -Spacing.three },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   field: { gap: Spacing.one },
   input: {

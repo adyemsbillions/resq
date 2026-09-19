@@ -32,6 +32,8 @@ interface ResQContextValue {
   triggerSOS: (source: TriggerSource, note?: string) => Promise<void>;
   startSilentRecording: (source: TriggerSource) => Promise<void>;
   stopSilentRecording: () => Promise<void>;
+  /** Start if idle, stop-and-save if already recording — what the record phrase does. */
+  toggleSilentRecording: (source: TriggerSource) => Promise<void>;
 }
 
 const ResQContext = createContext<ResQContextValue | null>(null);
@@ -42,6 +44,13 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const activeRecordingIncidentId = useRef<string | null>(null);
+  // true when the current recording is attached to an existing incident
+  // (auto-record-on-SOS) rather than being its own standalone recording —
+  // see stopSilentRecording below for why this matters.
+  const activeRecordingIsAttached = useRef(false);
+  // Guards against one spoken phrase firing several overlapping SOS sends.
+  const sosInFlight = useRef(false);
+  const recordToggleInFlight = useRef(false);
   const recorder = useSilentRecorder();
 
   const refreshContacts = useCallback(async () => setContacts(await listContacts()), []);
@@ -68,6 +77,7 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
 
   const startSilentRecordingInternal = useCallback(
     async (source: TriggerSource, existingIncidentId?: string) => {
+      const attached = !!existingIncidentId;
       const incidentId =
         existingIncidentId ??
         (
@@ -80,11 +90,15 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
           })
         ).id;
       activeRecordingIncidentId.current = incidentId;
+      activeRecordingIsAttached.current = attached;
       const started = await recorder.start();
       if (!started) {
-        await updateIncident(incidentId, { status: 'failed', error: 'Microphone permission denied.' });
+        if (!attached) {
+          await updateIncident(incidentId, { status: 'failed', error: 'Could not start the microphone.' });
+        }
         await refreshIncidents();
         activeRecordingIncidentId.current = null;
+        activeRecordingIsAttached.current = false;
         return;
       }
       await refreshIncidents();
@@ -94,39 +108,71 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
 
   const triggerSOS = useCallback(
     async (source: TriggerSource, note?: string) => {
-      const location = await captureLocation();
-      const recipients = alertRecipients(contacts);
+      // The wake phrase can match on several interim transcripts in a row.
+      // Without this guard each one starts its own SOS, so contacts get a
+      // burst of duplicate texts off a single spoken sentence.
+      if (sosInFlight.current) {
+        console.warn('[resq] SOS already in flight — ignoring duplicate trigger');
+        return;
+      }
+      sosInFlight.current = true;
 
-      const incident = await createIncident({
-        kind: 'sos',
-        triggeredBy: source,
-        location,
-        note,
-        notifiedContactIds: recipients.map((c) => c.id),
-        status: 'pending',
-      });
+      try {
+        const recipients = alertRecipients(contacts);
 
-      const message = buildAlertMessage(location, note);
-      const outcome = await sendSilentAlert({
-        webhookUrl: settings.webhookUrl,
-        recipients,
-        message,
-        location,
-        incidentId: incident.id,
-      });
+        // Log the incident before anything that can block, so a crash or a
+        // dead network still leaves a record of the attempt.
+        const incident = await createIncident({
+          kind: 'sos',
+          triggeredBy: source,
+          location: null,
+          note,
+          notifiedContactIds: recipients.map((c) => c.id),
+          status: 'pending',
+        });
+        await refreshIncidents();
 
-      await updateIncident(incident.id, {
-        status: outcome.status,
-        channel: outcome.channel,
-        error: outcome.error,
-      });
-      await refreshIncidents();
+        // Start recording and fetch the location CONCURRENTLY. Recording
+        // used to wait until after the alert had been sent, which meant a
+        // slow GPS fix cost us the first several seconds of audio — exactly
+        // the seconds that matter most.
+        const recordingStarted =
+          settings.autoRecordOnSos && !recorder.isRecording
+            ? startSilentRecordingInternal(source, incident.id)
+            : Promise.resolve();
 
-      if (settings.autoRecordOnSos && !recorder.isRecording) {
-        await startSilentRecordingInternal(source, incident.id);
+        const location = await captureLocation();
+        if (location) await updateIncident(incident.id, { location });
+
+        const message = buildAlertMessage(location, note);
+        const outcome = await sendSilentAlert({
+          webhookUrl: settings.webhookUrl,
+          recipients,
+          message,
+          location,
+          incidentId: incident.id,
+          authToken: settings.authToken,
+        });
+
+        await updateIncident(incident.id, {
+          status: outcome.status,
+          channel: outcome.channel,
+          error: outcome.error,
+        });
+
+        await recordingStarted;
+        await refreshIncidents();
+      } finally {
+        sosInFlight.current = false;
       }
     },
-    [contacts, settings, recorder.isRecording, refreshIncidents, startSilentRecordingInternal],
+    [
+      contacts,
+      settings,
+      recorder.isRecording,
+      refreshIncidents,
+      startSilentRecordingInternal,
+    ],
   );
 
   const startSilentRecording = useCallback(
@@ -137,26 +183,77 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
   const stopSilentRecording = useCallback(async () => {
     const incidentId = activeRecordingIncidentId.current;
     if (!incidentId) return;
+    const attached = activeRecordingIsAttached.current;
     const result = await recorder.stop(incidentId);
     if (result) {
-      await updateIncident(incidentId, {
-        status: 'saved',
-        recordingUri: result.uri,
-        recordingDurationMs: result.durationMs,
-      });
-    } else {
+      // When this recording is attached to an existing SOS incident, only
+      // add the recording fields — overwriting `status` here used to stomp
+      // the SOS's own delivery outcome (sent/failed/partial) with 'saved',
+      // silently losing whether the alert itself actually went out.
+      await updateIncident(
+        incidentId,
+        attached
+          ? { recordingUri: result.uri, recordingDurationMs: result.durationMs }
+          : { status: 'saved', recordingUri: result.uri, recordingDurationMs: result.durationMs },
+      );
+    } else if (!attached) {
       await updateIncident(incidentId, { status: 'failed', error: 'Recording could not be saved.' });
     }
     activeRecordingIncidentId.current = null;
+    activeRecordingIsAttached.current = false;
     await refreshIncidents();
   }, [recorder, refreshIncidents]);
+
+  /**
+   * What the record phrase actually does. Saying it once starts a silent
+   * recording; saying it again stops and saves that recording. Previously
+   * the phrase only ever *started* one, so saying it a second time abandoned
+   * the in-progress recording and opened a second incident on top of it —
+   * there was no spoken way to finish a recording at all.
+   */
+  const toggleSilentRecording = useCallback(
+    async (source: TriggerSource) => {
+      if (recordToggleInFlight.current) return;
+      recordToggleInFlight.current = true;
+      try {
+        if (activeRecordingIncidentId.current) {
+          await stopSilentRecording();
+        } else {
+          await startSilentRecordingInternal(source);
+        }
+      } finally {
+        recordToggleInFlight.current = false;
+      }
+    },
+    [startSilentRecordingInternal, stopSilentRecording],
+  );
+
+  // The speech-recognition event handlers capture their callbacks once, so
+  // they're dispatched through a ref that's refreshed every render. Passing
+  // the functions directly meant the listener kept calling whichever version
+  // existed on first render — closed over empty contacts and default
+  // settings, since both load asynchronously after mount.
+  // Synced in an effect, not assigned during render — writing a ref mid-render
+  // is an impure render, and this app builds with React Compiler enabled.
+  const phraseActions = useRef({ triggerSOS, toggleSilentRecording });
+  useEffect(() => {
+    phraseActions.current = { triggerSOS, toggleSilentRecording };
+  });
+
+  const handleSosPhrase = useCallback(() => {
+    phraseActions.current.triggerSOS('voice');
+  }, []);
+
+  const handleRecordPhrase = useCallback(() => {
+    phraseActions.current.toggleSilentRecording('voice');
+  }, []);
 
   const { isListening, error: listenerError } = useWakeWordListener({
     enabled: settings.wakeListeningEnabled,
     sosPhrase: settings.sosPhrase,
     recordPhrase: settings.recordPhrase,
-    onSosPhrase: () => triggerSOS('voice'),
-    onRecordPhrase: () => startSilentRecording('voice'),
+    onSosPhrase: handleSosPhrase,
+    onRecordPhrase: handleRecordPhrase,
   });
 
   // Keep the "RESQ is listening" notification (with manual-trigger action
@@ -172,14 +269,15 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsubscribe = addNotificationActionListener((action) => {
       if (action === ACTION_SOS) {
-        triggerSOS('notification');
+        phraseActions.current.triggerSOS('notification');
       } else if (action === ACTION_RECORD) {
-        startSilentRecording('notification');
+        // Same toggle semantics as the spoken phrase, so the notification
+        // button can also stop a recording it started.
+        phraseActions.current.toggleSilentRecording('notification');
       }
     });
     return unsubscribe;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [triggerSOS, startSilentRecording]);
+  }, []);
 
   const value = useMemo<ResQContextValue>(
     () => ({
@@ -196,6 +294,7 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       triggerSOS,
       startSilentRecording,
       stopSilentRecording,
+      toggleSilentRecording,
     }),
     [
       ready,
@@ -211,6 +310,7 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       triggerSOS,
       startSilentRecording,
       stopSilentRecording,
+      toggleSilentRecording,
     ],
   );
 

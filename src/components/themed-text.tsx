@@ -40,16 +40,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontWeight: 700,
+    letterSpacing: 0.1,
   },
   default: {
     fontSize: 16,
     lineHeight: 24,
     fontWeight: 500,
   },
+  // Screen-title size. Every screen used to re-declare this exact size via a
+  // local `styles.title` override (copy-pasted 4x) instead of the type scale
+  // actually controlling it — that's fixed now, screens just use type="title".
   title: {
-    fontSize: 48,
-    fontWeight: 600,
-    lineHeight: 52,
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: 800,
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 32,
@@ -63,7 +68,7 @@ const styles = StyleSheet.create({
   linkPrimary: {
     lineHeight: 30,
     fontSize: 14,
-    color: '#3c87f7',
+    fontWeight: 700,
   },
   code: {
     fontFamily: Fonts.mono,

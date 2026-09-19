@@ -27,6 +27,7 @@ interface ReportParams {
   webhookUrl: string;
   policeEmail: string;
   policeContacts: EmergencyContact[];
+  authToken?: string;
 }
 
 export interface ReportOutcome {
@@ -36,14 +37,17 @@ export interface ReportOutcome {
 }
 
 export async function sendPoliceReport(params: ReportParams): Promise<ReportOutcome> {
-  const { incident, note, webhookUrl, policeEmail, policeContacts } = params;
+  const { incident, note, webhookUrl, policeEmail, policeContacts, authToken } = params;
   const body = buildReportBody(incident, note);
 
   if (webhookUrl) {
     try {
       const response = await fetch(webhookUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : null),
+        },
         body: JSON.stringify({ type: 'police-report', incident, note, sentAt: Date.now() }),
       });
       if (response.ok) return { channel: 'webhook', status: 'sent' };

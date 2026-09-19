@@ -11,7 +11,7 @@
       "icon": "./assets/expo.icon",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "RESQ needs your location to include it in an SOS alert.",
-        "NSMicrophoneUsageDescription": "RESQ needs the microphone to detect your wake phrase and to record silently during an incident.",
+        "NSMicrophoneUsageDescription": "RESQ needs the microphone to detect your wake phrase.",
         "NSSpeechRecognitionUsageDescription": "RESQ uses speech recognition to detect your wake phrase.",
         "NSContactsUsageDescription": "RESQ can import a contact so you don't have to retype their number."
       }
@@ -30,8 +30,17 @@
         "RECORD_AUDIO",
         "READ_CONTACTS",
         "POST_NOTIFICATIONS",
-        "INTERNET"
-      ]
+        "INTERNET",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS"
+      ],
+      "package": "com.craviifoods.resQ"
     },
     "web": {
       "output": "static",
@@ -86,6 +95,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "d25ba1bc-c505-4fa3-9f9a-a4d09cb079e6"
+      }
     }
   }
 }

@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ContactRow } from '@/components/ContactRow';
@@ -66,9 +67,7 @@ export default function ContactsScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title" style={styles.title}>
-            Contacts
-          </ThemedText>
+          <ThemedText type="title">Contacts</ThemedText>
           <ThemedText themeColor="textSecondary">
             Everyone below (except Police) receives your SOS alert. Police contacts only get formal reports
             you send from an incident in History.
@@ -100,22 +99,27 @@ export default function ContactsScreen() {
               style={[styles.input, { color: theme.text, borderColor: theme.border }]}
             />
             <View style={styles.roleRow}>
-              {ROLES.map((r) => (
-                <ThemedText
-                  key={r.key}
-                  type="smallBold"
-                  onPress={() => setRole(r.key)}
-                  style={[
-                    styles.roleChip,
-                    {
-                      borderColor: theme.border,
-                      backgroundColor: role === r.key ? theme.text : 'transparent',
-                      color: role === r.key ? theme.background : theme.text,
-                    },
-                  ]}>
-                  {r.label}
-                </ThemedText>
-              ))}
+              {ROLES.map((r) => {
+                const active = role === r.key;
+                return (
+                  <Pressable
+                    key={r.key}
+                    onPress={() => setRole(r.key)}
+                    style={({ pressed }) => [
+                      styles.roleChip,
+                      {
+                        borderColor: active ? 'transparent' : theme.border,
+                        backgroundColor: active ? theme.text : 'transparent',
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}>
+                    {active ? <Ionicons name="checkmark" size={14} color={theme.background} /> : null}
+                    <ThemedText type="smallBold" style={{ color: active ? theme.background : theme.text }}>
+                      {r.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
             </View>
             <PrimaryButton label="Add contact" variant="safe" disabled={!canSave} loading={saving} onPress={handleAdd} />
           </SectionCard>
@@ -150,7 +154,6 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
   },
-  title: { fontSize: 34, lineHeight: 38 },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.medium,
@@ -160,10 +163,13 @@ const styles = StyleSheet.create({
   },
   roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   roleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one,
+    paddingVertical: Spacing.one + 2,
     overflow: 'hidden',
   },
 });

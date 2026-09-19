@@ -1,7 +1,7 @@
 import { StyleSheet, View, ViewProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 interface Props extends ViewProps {
@@ -15,6 +15,7 @@ export function SectionCard({ title, subtitle, style, children, ...rest }: Props
     <View
       style={[
         styles.card,
+        Shadows.card,
         { backgroundColor: theme.backgroundElement, borderColor: theme.border },
         style,
       ]}

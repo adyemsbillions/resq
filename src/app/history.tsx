@@ -7,9 +7,11 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SectionCard } from '@/components/SectionCard';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
+import { buildAlertMessage, sendViaComposer } from '@/services/alertService';
+import { alertRecipients } from '@/services/contactsService';
 import { sendPoliceReport } from '@/services/reportService';
 import { Incident } from '@/types';
 
@@ -28,6 +30,29 @@ export default function HistoryScreen() {
     setNote('');
   };
 
+  /**
+   * RESQ never opens the SMS composer on its own — an SOS that silently
+   * turns into "please tap send" is worse than useless. But when an alert
+   * genuinely failed to deliver, letting the person push it out by hand from
+   * here is the right escape hatch.
+   */
+  const resendByHand = async (incident: Incident) => {
+    const recipients = alertRecipients(contacts);
+    if (recipients.length === 0) {
+      Alert.alert('No contacts', 'Add an emergency contact first.');
+      return;
+    }
+    const outcome = await sendViaComposer(
+      recipients,
+      buildAlertMessage(incident.location, incident.note),
+    );
+    if (outcome.status === 'sent') {
+      await refreshIncidents();
+    } else if (outcome.error) {
+      Alert.alert('Could not send', outcome.error);
+    }
+  };
+
   const fileReport = async () => {
     if (!expanded) return;
     setSending(true);
@@ -38,6 +63,7 @@ export default function HistoryScreen() {
         webhookUrl: settings.webhookUrl,
         policeEmail: settings.policeReportEmail,
         policeContacts,
+        authToken: settings.authToken,
       });
       if (outcome.status === 'sent') {
         Alert.alert('Report sent', `Delivered via ${outcome.channel}.`);
@@ -58,9 +84,7 @@ export default function HistoryScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title" style={styles.title}>
-            History
-          </ThemedText>
+          <ThemedText type="title">History</ThemedText>
           <ThemedText themeColor="textSecondary">
             Every SOS, recording and report RESQ has ever sent, logged locally on this device.
           </ThemedText>
@@ -75,11 +99,18 @@ export default function HistoryScreen() {
                 <View key={incident.id}>
                   <IncidentRow incident={incident} onPress={() => toggleExpand(incident)} />
                   {expandedId === incident.id ? (
-                    <View style={[styles.detail, { borderColor: theme.border }]}>
+                    <View style={[styles.detail, { borderColor: theme.border, backgroundColor: theme.background }]}>
                       {incident.error ? (
                         <ThemedText type="small" style={{ color: theme.danger }}>
                           {incident.error}
                         </ThemedText>
+                      ) : null}
+                      {incident.kind === 'sos' && incident.status === 'failed' ? (
+                        <PrimaryButton
+                          label="Resend by hand (opens your SMS app)"
+                          variant="outline"
+                          onPress={() => resendByHand(incident)}
+                        />
                       ) : null}
                       {incident.recordingUri ? (
                         <ThemedText type="small" themeColor="textSecondary">
@@ -128,13 +159,14 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
   },
-  title: { fontSize: 34, lineHeight: 38 },
   detail: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.medium,
     padding: Spacing.three,
     gap: Spacing.two,
+    marginTop: Spacing.two,
     marginBottom: Spacing.three,
+    ...Shadows.card,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,

@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { isWakeWordSupported } from '@/hooks/useWakeWordListener';
 import { ensureNotificationPermission } from '@/services/notificationService';
@@ -239,7 +239,8 @@ function Hero({
       <View
         style={[
           styles.heroCircle,
-          { width: size, height: size, borderRadius: size / 2, backgroundColor: accentSoft },
+          Shadows.raised,
+          { width: size, height: size, borderRadius: size / 2, backgroundColor: accentSoft, shadowColor: accent },
         ]}>
         <Ionicons name={icon} size={size * 0.42} color={accent} />
       </View>

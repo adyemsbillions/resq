@@ -1,0 +1,4 @@
+# These are raw .sql files — if requested directly by URL they'd be served
+# as plain text, leaking your schema. Block all direct access; only db.php
+# (running server-side) ever reads them.
+Require all denied

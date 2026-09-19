@@ -1,0 +1,36 @@
+<?php
+/**
+ * RESQ backend configuration — TEMPLATE.
+ *
+ * Copy this file to `config.php` (same folder) and fill in the values
+ * below, then upload `config.php` to your server. `config.php` itself is
+ * git-ignored on purpose so your real database password and SMS API key
+ * never end up in version control — this example file is the only one
+ * that gets committed.
+ */
+
+// --- Database (cPanel > MySQL Databases) --------------------------------
+define('DB_HOST', 'localhost');
+define('DB_NAME', 'truszed1_sos');
+define('DB_USER', 'truszed1_adyems');
+define('DB_PASS', 'CHANGE_ME');           // <-- the MySQL password for truszed1_adyems
+
+// --- eBulkSMS (https://www.ebulksms.com) ---------------------------------
+define('EBULKSMS_USERNAME', 'CHANGE_ME'); // <-- your eBulkSMS login username (not your display name)
+define('EBULKSMS_APIKEY', 'CHANGE_ME');   // <-- your eBulkSMS API key
+define('EBULKSMS_SENDER', 'RESQ');        // <-- max 11 characters; must be an approved sender ID on your account
+define('DEFAULT_COUNTRY_CODE', '234');    // used to expand a leading "0" on a phone number, e.g. 0801... -> 234801...
+
+// --- One-time passcodes ---------------------------------------------------
+define('OTP_LENGTH', 6);
+define('OTP_TTL_MINUTES', 10);
+define('OTP_MAX_ATTEMPTS', 5);
+define('OTP_RESEND_COOLDOWN_SECONDS', 30);
+
+// --- Sessions ---------------------------------------------------------------
+define('AUTH_TOKEN_TTL_DAYS', 365); // long-lived; the app holds onto this and only re-verifies if it's cleared
+
+// A random string used to hash OTPs and session tokens at rest. Generate one
+// value and never change it again once real users exist — changing it
+// invalidates every stored session and any in-flight OTP.
+define('APP_SECRET', 'CHANGE_ME_TO_A_LONG_RANDOM_STRING');

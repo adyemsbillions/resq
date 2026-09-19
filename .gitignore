@@ -41,3 +41,7 @@ example
 # generated native folders
 /ios
 /android
+
+# real backend credentials (DB password, eBulkSMS key) — never commit these;
+# see backend/php/config.example.php for the template that IS committed
+backend/php/config.php

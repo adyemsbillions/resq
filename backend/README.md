@@ -1,4 +1,13 @@
-# RESQ alert relay (example)
+# RESQ alert relay
+
+**The backend actually deployed and used by the app is [`php/`](./php) — PHP + MySQL, running at
+`sos.truszedproperties.com` on cPanel.** It also handles phone-number login. Start there.
+
+Everything below this line (`send-alert.example.js`) is the earlier Node.js sketch this was built
+from, kept only as a reference for the original "why a backend at all" reasoning — it's not what
+Settings → "Silent delivery webhook" points to anymore.
+
+---
 
 This is a reference server, not something to run in production as-is. It exists to make one thing
 possible: an SOS that sends without the person touching their phone.

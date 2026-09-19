@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LoginSheet } from '@/components/LoginSheet';
 import { OnboardingSheet } from '@/components/OnboardingSheet';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SectionCard } from '@/components/SectionCard';
 import { StatusRing } from '@/components/StatusRing';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, Shadows, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -24,8 +25,7 @@ export default function HomeScreen() {
     listenerError,
     saveSettings,
     triggerSOS,
-    startSilentRecording,
-    stopSilentRecording,
+    toggleSilentRecording,
   } = useResQ();
   const [sending, setSending] = useState(false);
 
@@ -61,7 +61,7 @@ export default function HomeScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
-              <ThemedText type="title" style={styles.title} numberOfLines={1}>
+              <ThemedText type="title" numberOfLines={1}>
                 RESQ
               </ThemedText>
               <ThemedText themeColor="textSecondary" numberOfLines={2}>
@@ -100,11 +100,17 @@ export default function HomeScreen() {
             </SectionCard>
           ) : null}
 
-          <SectionCard title="Silent recording" subtitle={settings.recordPhrase}>
+          <SectionCard
+            title="Silent recording"
+            subtitle={
+              isRecording
+                ? `Recording now — say “${settings.recordPhrase}” again, or tap below, to stop and save.`
+                : `Say “${settings.recordPhrase}” to start recording hands-free.`
+            }>
             <PrimaryButton
-              label={isRecording ? 'Stop recording' : 'Start silent recording'}
+              label={isRecording ? 'Stop and save recording' : 'Start silent recording'}
               variant={isRecording ? 'danger' : 'outline'}
-              onPress={() => (isRecording ? stopSilentRecording() : startSilentRecording('manual'))}
+              onPress={() => toggleSilentRecording('manual')}
             />
           </SectionCard>
 
@@ -119,17 +125,31 @@ export default function HomeScreen() {
             </View>
           </SectionCard>
 
-          <SectionCard title="Wake phrases" subtitle="Change these any time in Settings.">
-            <ThemedText type="small" themeColor="textSecondary">
-              SOS: “{settings.sosPhrase}”
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Recording: “{settings.recordPhrase}”
-            </ThemedText>
+          <SectionCard title="Your phrases" subtitle="Change these any time in Settings.">
+            <View style={styles.phraseRow}>
+              <ThemedText type="smallBold" style={{ color: theme.danger }}>
+                “{settings.sosPhrase}”
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Texts your contacts with your location and starts recording — silently, no tap needed.
+              </ThemedText>
+            </View>
+            <View style={styles.phraseRow}>
+              <ThemedText type="smallBold" style={{ color: theme.safe }}>
+                “{settings.recordPhrase}”
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Records and saves to this phone only. Say it again to stop and save.
+              </ThemedText>
+            </View>
           </SectionCard>
         </ScrollView>
       </SafeAreaView>
-      <OnboardingSheet visible={ready && !settings.onboardingComplete} onDone={() => {}} />
+      <LoginSheet visible={ready && !settings.authToken} />
+      <OnboardingSheet
+        visible={ready && !!settings.authToken && !settings.onboardingComplete}
+        onDone={() => {}}
+      />
     </ThemedView>
   );
 }
@@ -173,7 +193,6 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   headerText: { flexShrink: 1, minWidth: 0, flexBasis: 140 },
-  title: { fontSize: 34, lineHeight: 38 },
   pill: {
     flexDirection: 'row',
     flexShrink: 0,
@@ -183,10 +202,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
+    ...Shadows.card,
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  ringWrap: { alignItems: 'center', paddingVertical: Spacing.four },
+  phraseRow: { gap: 2 },
+  ringWrap: { alignItems: 'center', paddingVertical: Spacing.five },
   statsRow: { flexDirection: 'row' },
   stat: { flex: 1, alignItems: 'center', gap: 2, minWidth: 0, paddingHorizontal: Spacing.one },
-  statValue: { fontSize: 24, lineHeight: 28 },
+  statValue: { fontSize: 26, lineHeight: 30, fontWeight: 800 },
 });

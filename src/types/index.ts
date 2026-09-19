@@ -44,6 +44,9 @@ export interface AppSettings {
   policeReportEmail: string;
   onboardingComplete: boolean;
   locationGrantedAt?: number;
+  /** Set once the phone number is verified via SMS code — see authService.ts. */
+  authToken?: string;
+  phone?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

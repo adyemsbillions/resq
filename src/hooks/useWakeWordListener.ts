@@ -2,7 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { normalizePhrase } from '@/services/settingsService';
 
+/** Ignore repeat triggers of the same phrase inside this window. */
 const COOLDOWN_MS = 15000;
+/** Wait this long before restarting the recognizer after it ends normally. */
+const RESTART_DELAY_MS = 400;
+/** Cap on the backoff applied after repeated hard failures. */
+const MAX_BACKOFF_MS = 10000;
+/**
+ * If no recognition event of any kind arrives in this long while we believe
+ * we're listening, assume the recognizer silently stalled and kick it. This
+ * happens on Android more often than you'd hope.
+ */
+const WATCHDOG_MS = 20000;
 
 interface Options {
   enabled: boolean;
@@ -47,6 +58,32 @@ try {
 
 export const isWakeWordSupported = SpeechRecognition !== null;
 
+/**
+ * Errors the platform recognizers emit constantly during normal operation —
+ * every pause in speech on Android produces one of these. Treating them as
+ * fatal (showing a red banner, or worse, giving up) is wrong: the correct
+ * response is to quietly start another recognition session.
+ */
+const BENIGN_ERRORS = new Set([
+  'no-speech',
+  'no_speech',
+  'nomatch',
+  'no-match',
+  'speech-timeout',
+  'speech_timeout',
+  'aborted',
+  'canceled',
+  'cancelled',
+  'recognizer-busy',
+  'busy',
+  'client',
+]);
+
+function isBenign(code: unknown): boolean {
+  if (typeof code !== 'string') return false;
+  return BENIGN_ERRORS.has(code.toLowerCase().replace(/\s+/g, '-'));
+}
+
 function useUnsupportedWakeWordListener({ enabled }: Options): WakeWordState {
   return {
     isListening: false,
@@ -79,20 +116,69 @@ function useSupportedWakeWordListener({
 
   const [isListening, setIsListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lastTriggerRef = useRef<{ sos: number; record: number }>({ sos: 0, record: 0 });
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
 
-  const normalizedSos = normalizePhrase(sosPhrase);
-  const normalizedRecord = normalizePhrase(recordPhrase);
+  // EVERYTHING the event handlers read lives in a ref, refreshed on every
+  // render. The handlers registered by useSpeechRecognitionEvent capture
+  // their closure once, so reading props directly meant comparing against
+  // whatever the values were on first render — and since settings load
+  // asynchronously, first render is always DEFAULT_SETTINGS. That alone
+  // meant a custom phrase set in Settings was never the phrase being
+  // listened for; the recognizer was still matching the factory defaults.
+  //
+  // Updated in an effect rather than assigned during render: writing to a
+  // ref mid-render is an impure render, which React Compiler (enabled in
+  // this app's experiments) is entitled to optimize around.
+  const latest = useRef({ enabled, sosPhrase, recordPhrase, onSosPhrase, onRecordPhrase });
+  useEffect(() => {
+    latest.current = { enabled, sosPhrase, recordPhrase, onSosPhrase, onRecordPhrase };
+  });
+
+  const lastTriggerRef = useRef<{ sos: number; record: number }>({ sos: 0, record: 0 });
+  const failureCountRef = useRef(0);
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastEventAtRef = useRef(Date.now());
+  // Set while we're deliberately shutting down, so the 'end' event doesn't
+  // immediately restart the session we just asked to stop.
+  const stoppingRef = useRef(false);
+
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
+
+  // start() needs to schedule a restart on failure, and the restart needs to
+  // call start() — holding start in a ref breaks that cycle without relying
+  // on declaration order or a self-referential dependency array.
+  const startRef = useRef<() => void>(() => {});
+
+  const scheduleRestart = useCallback(() => {
+    if (!latest.current.enabled || stoppingRef.current) return;
+    clearRestartTimer();
+    // Back off on repeated hard failures so a permanently broken recognizer
+    // can't spin in a tight restart loop burning battery.
+    const delay =
+      failureCountRef.current > 0
+        ? Math.min(RESTART_DELAY_MS * 2 ** failureCountRef.current, MAX_BACKOFF_MS)
+        : RESTART_DELAY_MS;
+    restartTimerRef.current = setTimeout(() => {
+      restartTimerRef.current = null;
+      startRef.current();
+    }, delay);
+  }, [clearRestartTimer]);
 
   const start = useCallback(async () => {
-    setError(null);
+    if (!latest.current.enabled || stoppingRef.current) return;
+    clearRestartTimer();
+
     const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!permission.granted) {
       setError('Microphone / speech recognition permission was not granted.');
       return;
     }
+
     try {
       ExpoSpeechRecognitionModule.start({
         lang: 'en-US',
@@ -101,64 +187,134 @@ function useSupportedWakeWordListener({
         requiresOnDeviceRecognition: false,
         addsPunctuation: false,
       });
+      lastEventAtRef.current = Date.now();
+      setError(null);
     } catch (e) {
-      setError('Could not start the speech recognizer on this device/build.');
       console.warn('[wakeword] start failed', e);
+      failureCountRef.current += 1;
+      // Don't surface the first couple of failures — the recognizer is
+      // often just still tearing down the previous session.
+      if (failureCountRef.current > 2) {
+        setError('Could not start the speech recognizer on this device/build.');
+      }
+      scheduleRestart();
     }
-  }, [ExpoSpeechRecognitionModule]);
+  }, [ExpoSpeechRecognitionModule, clearRestartTimer, scheduleRestart]);
+
+  startRef.current = start;
 
   const stop = useCallback(() => {
+    stoppingRef.current = true;
+    clearRestartTimer();
     try {
       ExpoSpeechRecognitionModule.stop();
     } catch {
       // no-op — already stopped
     }
-  }, [ExpoSpeechRecognitionModule]);
+    setIsListening(false);
+  }, [ExpoSpeechRecognitionModule, clearRestartTimer]);
 
-  useSpeechRecognitionEvent('start', () => setIsListening(true));
+  useSpeechRecognitionEvent('start', () => {
+    lastEventAtRef.current = Date.now();
+    failureCountRef.current = 0;
+    setIsListening(true);
+    setError(null);
+  });
 
   useSpeechRecognitionEvent('end', () => {
+    lastEventAtRef.current = Date.now();
     setIsListening(false);
-    // Android/iOS both end a recognition session after a pause in speech —
-    // restart immediately to approximate "always on" while the screen is on.
-    if (enabledRef.current) {
-      start();
+    // Both platforms end a session after a pause in speech. Restarting is
+    // how we approximate "always on" — but only if we didn't ask to stop.
+    if (latest.current.enabled && !stoppingRef.current) {
+      scheduleRestart();
     }
   });
 
   useSpeechRecognitionEvent('error', (event) => {
-    setError(event.message ?? event.error ?? 'Speech recognition error');
-  });
+    lastEventAtRef.current = Date.now();
+    const code = (event as { error?: string }).error;
+    const message = (event as { message?: string }).message;
 
-  useSpeechRecognitionEvent('result', (event) => {
-    const transcript = event.results?.[0]?.transcript;
-    if (!transcript) return;
-    const normalized = normalizePhrase(transcript);
-    const now = Date.now();
-
-    if (normalizedSos && normalized.includes(normalizedSos) && now - lastTriggerRef.current.sos > COOLDOWN_MS) {
-      lastTriggerRef.current.sos = now;
-      onSosPhrase();
+    if (isBenign(code)) {
+      // Totally normal — silence, a false start, or a session handover.
+      // Clear any stale banner and let 'end' restart us.
+      setError(null);
       return;
     }
 
-    if (
-      normalizedRecord &&
-      normalized.includes(normalizedRecord) &&
-      now - lastTriggerRef.current.record > COOLDOWN_MS
-    ) {
+    failureCountRef.current += 1;
+    setError(message || code || 'Speech recognition error');
+    scheduleRestart();
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    lastEventAtRef.current = Date.now();
+
+    const { sosPhrase: rawSos, recordPhrase: rawRecord, onSosPhrase: onSos, onRecordPhrase: onRecord } =
+      latest.current;
+
+    const normalizedSos = normalizePhrase(rawSos);
+    const normalizedRecord = normalizePhrase(rawRecord);
+
+    // Check every alternative the recognizer offers, not just the first —
+    // the phrase is often in a lower-ranked alternative, especially with
+    // interim results and background noise.
+    const rawResults = ((event as { results?: unknown }).results ?? []) as { transcript?: string }[];
+    const transcripts = rawResults
+      .map((r) => r?.transcript)
+      .filter((t): t is string => typeof t === 'string' && t.length > 0)
+      .map(normalizePhrase);
+
+    if (transcripts.length === 0) return;
+
+    const now = Date.now();
+    const heard = (phrase: string) => phrase.length > 0 && transcripts.some((t) => t.includes(phrase));
+
+    if (heard(normalizedSos) && now - lastTriggerRef.current.sos > COOLDOWN_MS) {
+      lastTriggerRef.current.sos = now;
+      onSos();
+      return;
+    }
+
+    if (heard(normalizedRecord) && now - lastTriggerRef.current.record > COOLDOWN_MS) {
       lastTriggerRef.current.record = now;
-      onRecordPhrase();
+      onRecord();
     }
   });
 
   useEffect(() => {
     if (enabled) {
+      stoppingRef.current = false;
+      failureCountRef.current = 0;
       start();
+
+      // Watchdog: if the recognizer goes quiet without firing 'end' or
+      // 'error' (a silent stall), restart it ourselves.
+      watchdogRef.current = setInterval(() => {
+        if (!latest.current.enabled || stoppingRef.current) return;
+        if (Date.now() - lastEventAtRef.current > WATCHDOG_MS) {
+          console.warn('[wakeword] recognizer looks stalled — restarting');
+          lastEventAtRef.current = Date.now();
+          try {
+            ExpoSpeechRecognitionModule.stop();
+          } catch {
+            // ignore
+          }
+          scheduleRestart();
+        }
+      }, WATCHDOG_MS / 2);
     } else {
       stop();
     }
-    return () => stop();
+
+    return () => {
+      stop();
+      if (watchdogRef.current) {
+        clearInterval(watchdogRef.current);
+        watchdogRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
 

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type Variant = 'safe' | 'danger' | 'neutral' | 'outline';
@@ -33,17 +33,24 @@ export function PrimaryButton({ label, onPress, variant = 'neutral', disabled, l
     outline: theme.text,
   };
 
+  // Filled variants (safe/danger/neutral) get real elevation and a slight
+  // press-in scale, like a physical button being depressed, instead of just
+  // dimming the opacity — outline stays flat since it has no fill to lift.
+  const elevated = variant !== 'outline';
+
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.base,
+        elevated && (pressed ? Shadows.buttonPressed : Shadows.button),
         {
           backgroundColor: backgrounds[variant],
           borderColor: variant === 'outline' ? theme.border : 'transparent',
           borderWidth: variant === 'outline' ? 1.5 : 0,
-          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          opacity: disabled ? 0.5 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
         },
         style,
       ]}>
