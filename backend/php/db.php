@@ -14,6 +14,24 @@
 
 require_once __DIR__ . '/config.php';
 
+/**
+ * MySQL error codes that mean "this change is already in place".
+ *
+ * These matter because MySQL cannot roll back DDL — a CREATE TABLE or ALTER
+ * TABLE commits itself the moment it runs, transaction or not. So if a
+ * migration dies halfway, the statements before it are permanently applied
+ * while the migration is never recorded as done. On the next request it runs
+ * again from the top, hits "column already exists", and throws. Treating
+ * these as success is what makes a re-run safe instead of fatal.
+ *
+ *   1050 table already exists
+ *   1060 duplicate column name
+ *   1061 duplicate key name
+ *   1091 can't DROP; check that it exists
+ *   1826 duplicate foreign key constraint name
+ */
+const RESQ_ALREADY_APPLIED_CODES = [1050, 1060, 1061, 1091, 1826];
+
 function resq_db(): PDO
 {
     static $pdo = null;
@@ -28,9 +46,23 @@ function resq_db(): PDO
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
 
-    resq_run_migrations($pdo);
+    // A failing migration must not take down endpoints that would otherwise
+    // work. It's recorded and surfaced by api/ping.php and api/diag.php
+    // instead of turning every single request into a blank 500.
+    try {
+        resq_run_migrations($pdo);
+        $GLOBALS['resq_migration_error'] = null;
+    } catch (Throwable $e) {
+        $GLOBALS['resq_migration_error'] = $e->getMessage();
+        error_log('[resq-backend] migrations failed: ' . $e->getMessage());
+    }
 
     return $pdo;
+}
+
+function resq_migration_error(): ?string
+{
+    return $GLOBALS['resq_migration_error'] ?? null;
 }
 
 function resq_run_migrations(PDO $pdo): void
@@ -59,20 +91,27 @@ function resq_run_migrations(PDO $pdo): void
             continue;
         }
 
-        $statements = array_filter(array_map('trim', explode(';', $sql)));
-
-        $pdo->beginTransaction();
-        try {
-            foreach ($statements as $statement) {
+        // Note: no beginTransaction() here, deliberately. Wrapping DDL in a
+        // transaction gives false comfort — MySQL commits it regardless — and
+        // the rollBack() in the failure path then throws "no active
+        // transaction", masking the real error behind a useless one.
+        foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+            try {
                 $pdo->exec($statement);
+            } catch (PDOException $e) {
+                $code = (int) ($e->errorInfo[1] ?? 0);
+                if (in_array($code, RESQ_ALREADY_APPLIED_CODES, true)) {
+                    continue;
+                }
+                throw new RuntimeException(
+                    "migration {$version} failed on: " . substr($statement, 0, 120) . ' — ' . $e->getMessage(),
+                    0,
+                    $e,
+                );
             }
-            $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, NOW())');
-            $stmt->execute([$version]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            $pdo->rollBack();
-            error_log('[resq-backend] migration ' . $version . ' failed: ' . $e->getMessage());
-            throw $e;
         }
+
+        $stmt = $pdo->prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, NOW())');
+        $stmt->execute([$version]);
     }
 }

@@ -38,6 +38,8 @@ export interface Incident {
 export interface AppSettings {
   sosPhrase: string;
   recordPhrase: string;
+  /** Spoken phrase that ends an in-progress recording and saves it. */
+  stopPhrase: string;
   wakeListeningEnabled: boolean;
   autoRecordOnSos: boolean;
   webhookUrl: string;
@@ -52,6 +54,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   sosPhrase: 'help me resq',
   recordPhrase: 'resq start recording',
+  stopPhrase: 'resq stop recording',
   wakeListeningEnabled: false,
   autoRecordOnSos: true,
   webhookUrl: '',

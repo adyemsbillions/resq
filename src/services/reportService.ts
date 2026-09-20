@@ -1,6 +1,7 @@
 import * as MailComposer from 'expo-mail-composer';
 
 import { EmergencyContact, Incident } from '@/types';
+import { authHeaders } from '@/services/authService';
 import { locationMapsUrl } from '@/services/locationService';
 
 export function buildReportBody(incident: Incident, note: string): string {
@@ -46,7 +47,7 @@ export async function sendPoliceReport(params: ReportParams): Promise<ReportOutc
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : null),
+          ...authHeaders(authToken),
         },
         body: JSON.stringify({ type: 'police-report', incident, note, sentAt: Date.now() }),
       });

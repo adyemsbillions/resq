@@ -13,6 +13,8 @@ import {
   dismissListeningNotification,
   showListeningNotification,
 } from '@/services/notificationService';
+import { pulseFailed, pulseSosDelivered, pulseSosTriggered } from '@/services/feedbackService';
+import { registerPushToken } from '@/services/pushService';
 import { getSettings, updateSettings } from '@/services/settingsService';
 import { AppSettings, DEFAULT_SETTINGS, EmergencyContact, Incident } from '@/types';
 
@@ -117,6 +119,11 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       }
       sosInFlight.current = true;
 
+      // Fire immediately, before any network or GPS work — this is the
+      // confirmation that the phrase registered, and it has to arrive while
+      // the person is still wondering whether it worked.
+      void pulseSosTriggered();
+
       try {
         const recipients = alertRecipients(contacts);
 
@@ -159,6 +166,14 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
           channel: outcome.channel,
           error: outcome.error,
         });
+
+        // Distinct second buzz once the outcome is known, so the person can
+        // tell "sent" from "failed" without unlocking the phone.
+        if (outcome.status === 'sent') {
+          pulseSosDelivered();
+        } else {
+          pulseFailed();
+        }
 
         await recordingStarted;
         await refreshIncidents();
@@ -235,26 +250,57 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
   // settings, since both load asynchronously after mount.
   // Synced in an effect, not assigned during render — writing a ref mid-render
   // is an impure render, and this app builds with React Compiler enabled.
-  const phraseActions = useRef({ triggerSOS, toggleSilentRecording });
+  const phraseActions = useRef({
+    triggerSOS,
+    toggleSilentRecording,
+    startSilentRecording,
+    stopSilentRecording,
+  });
   useEffect(() => {
-    phraseActions.current = { triggerSOS, toggleSilentRecording };
+    phraseActions.current = {
+      triggerSOS,
+      toggleSilentRecording,
+      startSilentRecording,
+      stopSilentRecording,
+    };
   });
 
   const handleSosPhrase = useCallback(() => {
     phraseActions.current.triggerSOS('voice');
   }, []);
 
+  // The record phrase only ever starts, and the stop phrase only ever stops.
+  // Two distinct phrases beat one toggle here: under stress you shouldn't
+  // have to remember whether you're currently recording to know what saying
+  // the phrase will do.
   const handleRecordPhrase = useCallback(() => {
-    phraseActions.current.toggleSilentRecording('voice');
+    if (activeRecordingIncidentId.current) return;
+    phraseActions.current.startSilentRecording('voice');
+  }, []);
+
+  const handleStopPhrase = useCallback(() => {
+    if (!activeRecordingIncidentId.current) return;
+    phraseActions.current.stopSilentRecording();
   }, []);
 
   const { isListening, error: listenerError } = useWakeWordListener({
     enabled: settings.wakeListeningEnabled,
     sosPhrase: settings.sosPhrase,
     recordPhrase: settings.recordPhrase,
+    stopPhrase: settings.stopPhrase,
     onSosPhrase: handleSosPhrase,
     onRecordPhrase: handleRecordPhrase,
+    onStopPhrase: handleStopPhrase,
   });
+
+  // Hand this device's push token to the backend once the person is signed
+  // in, so an admin has somewhere to send notifications. Re-runs if the
+  // token changes (a fresh sign-in), and is safe to repeat — the endpoint
+  // upserts on the token. Entirely best-effort: it never blocks or reports.
+  useEffect(() => {
+    if (!ready || !settings.authToken) return;
+    registerPushToken(settings.authToken).catch(() => {});
+  }, [ready, settings.authToken]);
 
   // Keep the "RESQ is listening" notification (with manual-trigger action
   // buttons) in sync with whether wake-word listening is turned on.

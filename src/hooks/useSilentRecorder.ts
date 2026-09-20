@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { requestRecordingPermissionsAsync, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 
+import { pulseFailed, pulseRecordingSaved, pulseRecordingStarted } from '@/services/feedbackService';
 import { persistRecording } from '@/services/recordingService';
 
 export function useSilentRecorder() {
@@ -22,10 +23,14 @@ export function useSilentRecorder() {
       recorder.record();
       startedAtRef.current = Date.now();
       setIsRecording(true);
+      // Two taps: the phrase was heard and the microphone is live. Often the
+      // only confirmation available when the phone is out of sight.
+      void pulseRecordingStarted();
       return true;
     } catch (error) {
       console.warn('[recorder] failed to start', error);
       setIsRecording(false);
+      pulseFailed();
       return false;
     }
   }, [recorder]);
@@ -45,13 +50,26 @@ export function useSilentRecorder() {
     setIsRecording(false);
     const durationMs = startedAtRef.current ? Date.now() - startedAtRef.current : 0;
     startedAtRef.current = null;
-    if (!recorder.uri) return null;
+
+    const cacheUri = recorder.uri;
+    if (!cacheUri) {
+      console.warn('[recorder] stopped but the recorder produced no file');
+      pulseFailed();
+      return null;
+    }
+
     try {
-      const persistedUri = await persistRecording(recorder.uri, incidentId);
+      const persistedUri = await persistRecording(cacheUri, incidentId);
+      pulseRecordingSaved();
       return { uri: persistedUri, durationMs };
     } catch (error) {
-      console.warn('[recorder] failed to persist recording', error);
-      return null;
+      // Copying into durable storage failed — but the audio itself is still
+      // sitting in the cache directory. Handing back the cache URI keeps a
+      // usable recording (until the OS reclaims it) instead of discarding
+      // evidence outright, which is what returning null here used to do.
+      console.warn('[recorder] could not move the recording into app storage', error);
+      pulseRecordingSaved();
+      return { uri: cacheUri, durationMs };
     }
   }, [recorder]);
 

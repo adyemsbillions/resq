@@ -6,6 +6,35 @@
 
 require_once __DIR__ . '/config.php';
 
+/**
+ * Turn uncaught errors into JSON instead of a blank 500.
+ *
+ * Shared hosting runs with display_errors off, so an uncaught exception
+ * produced a 500 with an EMPTY body — which the app reports as "Unexpected
+ * end of JSON input" and which tells you nothing about what actually broke.
+ * Now the reason comes back in the response, and the detail is only included
+ * when DEBUG_ERRORS is on so production doesn't leak file paths.
+ */
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[resq-backend] uncaught: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json');
+        header('Access-Control-Allow-Origin: *');
+    }
+
+    $debug = defined('DEBUG_ERRORS') && DEBUG_ERRORS;
+    echo json_encode([
+        'ok' => false,
+        'error' => 'The server hit an unexpected error.',
+        ...($debug ? [
+            'detail' => $e->getMessage(),
+            'where' => basename($e->getFile()) . ':' . $e->getLine(),
+        ] : []),
+    ]);
+});
+
 function json_response(array $data, int $status = 200): void
 {
     http_response_code($status);
@@ -74,15 +103,56 @@ function generate_token(): string
  * and stops the request if the header is missing or the token is
  * invalid/expired.
  */
+/**
+ * Digs the Bearer token out of wherever this server decided to put it.
+ *
+ * Apache running PHP as CGI/FastCGI — which is what cPanel does — strips the
+ * Authorization header and never populates $_SERVER['HTTP_AUTHORIZATION'].
+ * The symptom is maddening: signing in works and returns a token, then the
+ * very next request 401s as though you were never signed in. The .htaccess in
+ * this folder now forwards the header, but checking every known source here
+ * means it keeps working on a host where that rewrite isn't honoured.
+ */
+function resq_bearer_token(): ?string
+{
+    $candidates = [
+        $_SERVER['HTTP_AUTHORIZATION'] ?? '',
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '',
+        $_SERVER['HTTP_X_AUTHORIZATION'] ?? '',
+    ];
+
+    // Last resort: ask Apache directly for the raw request headers.
+    $rawHeaders = null;
+    if (function_exists('apache_request_headers')) {
+        $rawHeaders = apache_request_headers();
+    } elseif (function_exists('getallheaders')) {
+        $rawHeaders = getallheaders();
+    }
+    if (is_array($rawHeaders)) {
+        foreach ($rawHeaders as $name => $value) {
+            if (strcasecmp((string) $name, 'Authorization') === 0) {
+                $candidates[] = $value;
+            }
+        }
+    }
+
+    foreach ($candidates as $header) {
+        if (is_string($header) && preg_match('/^Bearer\s+(.+)$/i', trim($header), $m)) {
+            return trim($m[1]);
+        }
+    }
+
+    return null;
+}
+
 function require_auth(PDO $pdo): int
 {
-    $header = $_SERVER['HTTP_AUTHORIZATION']
-        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-        ?? '';
+    $bearer = resq_bearer_token();
 
-    if (!preg_match('/^Bearer\s+(.+)$/i', $header, $matches)) {
+    if ($bearer === null) {
         json_response(['ok' => false, 'error' => 'Missing or invalid Authorization header.'], 401);
     }
+    $matches = [1 => $bearer];
 
     // is_expired computed by MySQL (expires_at < NOW()) rather than pulling
     // it into PHP and comparing with strtotime()/time() — see request-otp.php
@@ -90,14 +160,21 @@ function require_auth(PDO $pdo): int
     // every comparison wrong in one direction or the other.
     $tokenHash = hash_secret($matches[1]);
     $stmt = $pdo->prepare(
-        'SELECT user_id, (expires_at IS NOT NULL AND expires_at < NOW()) AS is_expired
-         FROM auth_tokens WHERE token_hash = ? LIMIT 1'
+        'SELECT t.user_id, u.blocked_at,
+                (t.expires_at IS NOT NULL AND t.expires_at < NOW()) AS is_expired
+         FROM auth_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? LIMIT 1'
     );
     $stmt->execute([$tokenHash]);
     $row = $stmt->fetch();
 
     if (!$row || (int) $row['is_expired'] === 1) {
         json_response(['ok' => false, 'error' => 'Invalid or expired session. Please sign in again.'], 401);
+    }
+    // An admin can block a number from the dashboard. Checked here so it
+    // covers every authenticated endpoint at once, including the SMS relay.
+    if ($row['blocked_at'] !== null) {
+        json_response(['ok' => false, 'error' => 'This account has been suspended.'], 403);
     }
 
     $pdo->prepare('UPDATE auth_tokens SET last_used_at = NOW() WHERE token_hash = ?')->execute([$tokenHash]);

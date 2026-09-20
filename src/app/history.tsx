@@ -31,10 +31,11 @@ export default function HistoryScreen() {
   };
 
   /**
-   * RESQ never opens the SMS composer on its own — an SOS that silently
-   * turns into "please tap send" is worse than useless. But when an alert
-   * genuinely failed to deliver, letting the person push it out by hand from
-   * here is the right escape hatch.
+   * Alerts are always sent automatically by the RESQ server; the app never
+   * opens the message app on its own. This is the one exception, and it is
+   * never automatic: if an alert genuinely failed to deliver — no signal, or
+   * the server was unreachable — the person can deliberately push it out
+   * themselves from here rather than having no way to reach anyone.
    */
   const resendByHand = async (incident: Incident) => {
     const recipients = alertRecipients(contacts);
@@ -86,7 +87,8 @@ export default function HistoryScreen() {
           showsVerticalScrollIndicator={false}>
           <ThemedText type="title">History</ThemedText>
           <ThemedText themeColor="textSecondary">
-            Every SOS, recording and report RESQ has ever sent, logged locally on this device.
+            Every SOS, recording and report RESQ has ever sent, logged locally on this device. Alerts go
+            out to your contacts automatically — nothing here is waiting on you.
           </ThemedText>
 
           <SectionCard>
@@ -107,7 +109,7 @@ export default function HistoryScreen() {
                       ) : null}
                       {incident.kind === 'sos' && incident.status === 'failed' ? (
                         <PrimaryButton
-                          label="Resend by hand (opens your SMS app)"
+                          label="This one failed — send it yourself"
                           variant="outline"
                           onPress={() => resendByHand(incident)}
                         />

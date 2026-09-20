@@ -104,7 +104,7 @@ export default function HomeScreen() {
             title="Silent recording"
             subtitle={
               isRecording
-                ? `Recording now — say “${settings.recordPhrase}” again, or tap below, to stop and save.`
+                ? `Recording now — say “${settings.stopPhrase}”, or tap below, to stop and save.`
                 : `Say “${settings.recordPhrase}” to start recording hands-free.`
             }>
             <PrimaryButton
@@ -131,7 +131,8 @@ export default function HomeScreen() {
                 “{settings.sosPhrase}”
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Texts your contacts with your location and starts recording — silently, no tap needed.
+                Texts your contacts your location and starts recording. Sent automatically — you never
+                tap anything. Your phone buzzes to confirm.
               </ThemedText>
             </View>
             <View style={styles.phraseRow}>
@@ -139,7 +140,15 @@ export default function HomeScreen() {
                 “{settings.recordPhrase}”
               </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Records and saves to this phone only. Say it again to stop and save.
+                Starts a recording saved to this phone only.
+              </ThemedText>
+            </View>
+            <View style={styles.phraseRow}>
+              <ThemedText type="smallBold" style={{ color: theme.safe }}>
+                “{settings.stopPhrase}”
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Ends the recording and saves it to History.
               </ThemedText>
             </View>
           </SectionCard>

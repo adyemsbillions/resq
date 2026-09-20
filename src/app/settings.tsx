@@ -15,6 +15,7 @@ export default function SettingsScreen() {
   const { settings, saveSettings } = useResQ();
   const [sosPhrase, setSosPhrase] = useState(settings.sosPhrase);
   const [recordPhrase, setRecordPhrase] = useState(settings.recordPhrase);
+  const [stopPhrase, setStopPhrase] = useState(settings.stopPhrase);
   const [webhookUrl, setWebhookUrl] = useState(settings.webhookUrl);
   const [policeEmail, setPoliceEmail] = useState(settings.policeReportEmail);
   const [saved, setSaved] = useState(false);
@@ -22,6 +23,7 @@ export default function SettingsScreen() {
   useEffect(() => {
     setSosPhrase(settings.sosPhrase);
     setRecordPhrase(settings.recordPhrase);
+    setStopPhrase(settings.stopPhrase);
     setWebhookUrl(settings.webhookUrl);
     setPoliceEmail(settings.policeReportEmail);
   }, [settings]);
@@ -30,6 +32,7 @@ export default function SettingsScreen() {
     await saveSettings({
       sosPhrase: sosPhrase.trim() || settings.sosPhrase,
       recordPhrase: recordPhrase.trim() || settings.recordPhrase,
+      stopPhrase: stopPhrase.trim() || settings.stopPhrase,
       webhookUrl: webhookUrl.trim(),
       policeReportEmail: policeEmail.trim(),
     });
@@ -87,25 +90,41 @@ export default function SettingsScreen() {
             </View>
           </SectionCard>
 
-          <SectionCard title="Phrases" subtitle="Use a short, distinctive multi-word phrase to avoid accidental triggers.">
-            <Field label="SOS phrase" value={sosPhrase} onChangeText={setSosPhrase} theme={theme} />
-            <Field label="Recording phrase" value={recordPhrase} onChangeText={setRecordPhrase} theme={theme} />
+          <SectionCard title="Phrases" subtitle="Use a short, distinctive multi-word phrase to avoid accidental triggers. Keep the three clearly different from each other.">
+            <Field
+              label="SOS phrase — alerts your contacts and starts recording"
+              value={sosPhrase}
+              onChangeText={setSosPhrase}
+              theme={theme}
+            />
+            <Field
+              label="Start-recording phrase — records to this phone only"
+              value={recordPhrase}
+              onChangeText={setRecordPhrase}
+              theme={theme}
+            />
+            <Field
+              label="Stop-recording phrase — ends and saves the recording"
+              value={stopPhrase}
+              onChangeText={setStopPhrase}
+              theme={theme}
+            />
           </SectionCard>
 
           <SectionCard
-            title="Silent delivery webhook"
-            subtitle="A backend endpoint RESQ POSTs to for a truly silent alert (no tap required). Leave blank to fall back to the SMS composer.">
+            title="Delivery server"
+            subtitle="Where RESQ sends your alerts so they go out automatically. This is filled in for you when you sign in — only change it if you are running your own server.">
             <Field
-              label="Webhook URL"
+              label="Server URL"
               value={webhookUrl}
               onChangeText={setWebhookUrl}
               theme={theme}
-              placeholder="https://your-backend.example.com/resq-alert"
+              placeholder="https://your-backend.example.com/relay.php"
               autoCapitalize="none"
             />
           </SectionCard>
 
-          <SectionCard title="Police reporting" subtitle="Used when no webhook is set, or the webhook fails.">
+          <SectionCard title="Police reporting" subtitle="Used for formal reports you file from an incident in History.">
             <Field
               label="Report email"
               value={policeEmail}
@@ -119,15 +138,14 @@ export default function SettingsScreen() {
 
           <PrimaryButton label={saved ? 'Saved' : 'Save changes'} variant="safe" onPress={save} />
 
-          <SectionCard title="How silent alerts actually work">
+          <SectionCard title="How your alerts are sent">
             <ThemedText type="small" themeColor="textSecondary">
-              Apple and Google both block third-party apps from sending SMS with zero user interaction —
-              that restriction exists to stop exactly the kind of spam a "silent SMS" API would enable, so
-              there is no setting that unlocks it. The honest way around it is the webhook above: RESQ
-              posts the alert to your own backend over the network (which is allowed silently), and that
-              backend relays it through an SMS API such as Termii or Twilio. Without a webhook, RESQ falls
-              back to opening the message app pre-filled to every contact — one tap sends it. See the
-              /backend folder in this project for a starting server you can deploy.
+              Your contacts are texted automatically — you never open your message app and never tap send.
+              Android and iOS both block apps from sending SMS on their own, so RESQ does the one thing
+              that is allowed silently: it posts the alert to the RESQ server over the internet, and that
+              server sends the real text messages through eBulkSMS on your behalf. That is why RESQ needs a
+              connection at the moment an alert fires, and why a failed alert is recorded in History rather
+              than quietly disappearing.
             </ThemedText>
           </SectionCard>
 

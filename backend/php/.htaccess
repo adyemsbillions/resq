@@ -1,5 +1,44 @@
 Options -Indexes
 
+# Never serve raw migration files — they'd leak the schema as plain text.
 <FilesMatch "\.sql$">
   Require all denied
 </FilesMatch>
+
+# Don't serve PHP's error log either.
+<FilesMatch "^(error_log|php_errorlog)$">
+  Require all denied
+</FilesMatch>
+
+# ---------------------------------------------------------------------------
+# Forward the Authorization header to PHP.
+#
+# cPanel runs PHP as CGI/FastCGI, and in that mode Apache strips the
+# Authorization header instead of passing it on. Without this, every
+# authenticated request arrives looking signed-out: the app (and the admin
+# dashboard) sign in fine, receive a token, then get 401 on everything after.
+# ---------------------------------------------------------------------------
+
+# Apache 2.4.13+ — the clean way.
+<IfModule mod_cgi.c>
+  CGIPassAuth On
+</IfModule>
+<IfModule mod_fcgid.c>
+  CGIPassAuth On
+</IfModule>
+<IfModule mod_proxy_fcgi.c>
+  CGIPassAuth On
+</IfModule>
+
+# Fallback for older Apache: copy it into an environment variable PHP can see
+# as $_SERVER['REDIRECT_HTTP_AUTHORIZATION'].
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
+
+# And one more belt-and-braces route for setups that honour neither.
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>

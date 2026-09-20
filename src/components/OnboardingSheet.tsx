@@ -73,7 +73,7 @@ const STEPS: StepDef[] = [
     accent: 'safe',
     title: 'Know the\nLimits',
     subtitle:
-      'Phones can’t send SMS with zero interaction unless an app talks to a backend. Set a webhook in Settings for a truly silent alert; otherwise RESQ opens your message app pre-filled and one tap sends it. Voice detection only runs while RESQ is open on screen — use the notification’s action button, or the hold-to-send button on Home, any other time.',
+      'Your alerts are sent for you. RESQ passes them to its own server, which texts every contact automatically — you never have to open your message app or tap send. Voice detection only runs while RESQ is open on screen, so use the notification’s action button, or the hold-to-send button on Home, any other time.',
     cta: 'Get Started',
   },
 ];

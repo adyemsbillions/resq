@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform, useColorScheme, type ColorValue } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
@@ -15,7 +15,9 @@ const ICONS: Record<string, { filled: keyof typeof Ionicons.glyphMap; outline: k
   settings: { filled: 'settings', outline: 'settings-outline' },
 };
 
-function TabIcon({ name, color, focused }: { name: keyof typeof ICONS; color: string; focused: boolean }) {
+// `color` is ColorValue, not string — expo-router hands the tint through as
+// react-native's ColorValue, which can be an OpaqueColorValue on some platforms.
+function TabIcon({ name, color, focused }: { name: keyof typeof ICONS; color: ColorValue; focused: boolean }) {
   return <Ionicons name={focused ? ICONS[name].filled : ICONS[name].outline} size={22} color={color} />;
 }
 

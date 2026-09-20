@@ -30,6 +30,18 @@ define('OTP_RESEND_COOLDOWN_SECONDS', 30);
 // --- Sessions ---------------------------------------------------------------
 define('AUTH_TOKEN_TTL_DAYS', 365); // long-lived; the app holds onto this and only re-verifies if it's cleared
 
+// --- Admin dashboard owner account ------------------------------------------
+// The first time anyone signs in at /admin/, the owner account is created from
+// these two values, so there's no separate setup step. They live here (and not
+// in any committed file) because this file is git-ignored — a password written
+// into tracked source would end up in your GitHub history.
+//
+// Changing the password later from inside the dashboard wins: this only ever
+// runs when NO admin account exists at all.
+define('ADMIN_SEED_USERNAME', 'CHANGE_ME'); // <-- your admin login (a plain username or an email)
+define('ADMIN_SEED_PASSWORD', 'CHANGE_ME'); // <-- at least 8 characters
+define('ADMIN_SEED_NAME', '');              // optional display name
+
 // A random string used to hash OTPs and session tokens at rest. Generate one
 // value and never change it again once real users exist — changing it
 // invalidates every stored session and any in-flight OTP.

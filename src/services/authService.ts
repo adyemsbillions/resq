@@ -4,9 +4,28 @@
  * verify it, get back a long-lived session token. No password, ever.
  */
 
-const API_BASE = 'https://sos.truszedproperties.com/api';
+export const API_BASE = 'https://sos.truszedproperties.com/api';
 
 export const RESQ_RELAY_URL = `${API_BASE}/relay.php`;
+
+/**
+ * Auth headers for every authenticated call to the RESQ backend.
+ *
+ * Sends the token twice, on purpose. The backend is on cPanel, which runs PHP
+ * as CGI/FastCGI and strips the standard `Authorization` header before PHP
+ * ever sees it — verified directly against the live server, where
+ * `Authorization` returned 401 and `X-Authorization` returned 200 with the
+ * identical token. Relying on `Authorization` alone means every signed-in
+ * request silently fails, including the SOS relay. The backend accepts
+ * either, so sending both works here and on a normally-configured host.
+ */
+export function authHeaders(authToken?: string): Record<string, string> {
+  if (!authToken) return {};
+  return {
+    Authorization: `Bearer ${authToken}`,
+    'X-Authorization': `Bearer ${authToken}`,
+  };
+}
 
 export interface OtpRequestResult {
   ok: boolean;

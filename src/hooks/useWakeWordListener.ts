@@ -19,8 +19,10 @@ interface Options {
   enabled: boolean;
   sosPhrase: string;
   recordPhrase: string;
+  stopPhrase: string;
   onSosPhrase: () => void;
   onRecordPhrase: () => void;
+  onStopPhrase: () => void;
 }
 
 interface WakeWordState {
@@ -109,8 +111,10 @@ function useSupportedWakeWordListener({
   enabled,
   sosPhrase,
   recordPhrase,
+  stopPhrase,
   onSosPhrase,
   onRecordPhrase,
+  onStopPhrase,
 }: Options): WakeWordState {
   const { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } = SpeechRecognition!;
 
@@ -128,12 +132,32 @@ function useSupportedWakeWordListener({
   // Updated in an effect rather than assigned during render: writing to a
   // ref mid-render is an impure render, which React Compiler (enabled in
   // this app's experiments) is entitled to optimize around.
-  const latest = useRef({ enabled, sosPhrase, recordPhrase, onSosPhrase, onRecordPhrase });
+  const latest = useRef({
+    enabled,
+    sosPhrase,
+    recordPhrase,
+    stopPhrase,
+    onSosPhrase,
+    onRecordPhrase,
+    onStopPhrase,
+  });
   useEffect(() => {
-    latest.current = { enabled, sosPhrase, recordPhrase, onSosPhrase, onRecordPhrase };
+    latest.current = {
+      enabled,
+      sosPhrase,
+      recordPhrase,
+      stopPhrase,
+      onSosPhrase,
+      onRecordPhrase,
+      onStopPhrase,
+    };
   });
 
-  const lastTriggerRef = useRef<{ sos: number; record: number }>({ sos: 0, record: 0 });
+  const lastTriggerRef = useRef<{ sos: number; record: number; stop: number }>({
+    sos: 0,
+    record: 0,
+    stop: 0,
+  });
   const failureCountRef = useRef(0);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -251,11 +275,7 @@ function useSupportedWakeWordListener({
   useSpeechRecognitionEvent('result', (event) => {
     lastEventAtRef.current = Date.now();
 
-    const { sosPhrase: rawSos, recordPhrase: rawRecord, onSosPhrase: onSos, onRecordPhrase: onRecord } =
-      latest.current;
-
-    const normalizedSos = normalizePhrase(rawSos);
-    const normalizedRecord = normalizePhrase(rawRecord);
+    const current = latest.current;
 
     // Check every alternative the recognizer offers, not just the first —
     // the phrase is often in a lower-ranked alternative, especially with
@@ -269,18 +289,25 @@ function useSupportedWakeWordListener({
     if (transcripts.length === 0) return;
 
     const now = Date.now();
-    const heard = (phrase: string) => phrase.length > 0 && transcripts.some((t) => t.includes(phrase));
 
-    if (heard(normalizedSos) && now - lastTriggerRef.current.sos > COOLDOWN_MS) {
-      lastTriggerRef.current.sos = now;
-      onSos();
-      return;
-    }
+    // Match the LONGEST phrase that appears in the transcript, not the first
+    // one checked. Phrases routinely overlap — "resq stop recording" contains
+    // "recording" — so a first-match-wins scan would fire the wrong action
+    // depending purely on declaration order.
+    const candidates = [
+      { key: 'sos' as const, phrase: normalizePhrase(current.sosPhrase), run: current.onSosPhrase },
+      { key: 'stop' as const, phrase: normalizePhrase(current.stopPhrase), run: current.onStopPhrase },
+      { key: 'record' as const, phrase: normalizePhrase(current.recordPhrase), run: current.onRecordPhrase },
+    ]
+      .filter((c) => c.phrase.length > 0 && transcripts.some((t) => t.includes(c.phrase)))
+      .sort((a, b) => b.phrase.length - a.phrase.length);
 
-    if (heard(normalizedRecord) && now - lastTriggerRef.current.record > COOLDOWN_MS) {
-      lastTriggerRef.current.record = now;
-      onRecord();
-    }
+    const match = candidates[0];
+    if (!match) return;
+
+    if (now - lastTriggerRef.current[match.key] <= COOLDOWN_MS) return;
+    lastTriggerRef.current[match.key] = now;
+    match.run();
   });
 
   useEffect(() => {

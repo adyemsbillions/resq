@@ -1,0 +1,1 @@
+ALTER TABLE admin_users MODIFY COLUMN username VARCHAR(190) NOT NULL

@@ -84,4 +84,15 @@ foreach ($phones as $phone) {
     $logStmt->execute([$phone, 'alert', $result['ok'] ? 'sent' : 'failed', json_encode($result)]);
 }
 
-json_response(['ok' => (bool) $result['ok'], 'sent_to' => count($phones)], $result['ok'] ? 200 : 502);
+// On failure, pass the provider's own reason back so the app can show
+// something actionable instead of a bare "could not send".
+$error = null;
+if (!$result['ok']) {
+    $error = $result['error']
+        ?? (isset($result['status']) ? 'SMS provider said: ' . $result['status'] : 'The SMS provider rejected the message.');
+}
+
+json_response(
+    ['ok' => (bool) $result['ok'], 'sent_to' => count($phones), 'error' => $error],
+    $result['ok'] ? 200 : 502,
+);

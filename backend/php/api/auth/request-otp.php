@@ -20,6 +20,14 @@ if (!$phone) {
     json_response(['ok' => false, 'error' => 'Enter a valid phone number.'], 422);
 }
 
+// Refuse before spending an SMS on a number an admin has blocked.
+$blocked = $pdo->prepare('SELECT blocked_at FROM users WHERE phone = ? LIMIT 1');
+$blocked->execute([$phone]);
+$existing = $blocked->fetch();
+if ($existing && $existing['blocked_at'] !== null) {
+    json_response(['ok' => false, 'error' => 'This number has been suspended. Contact support.'], 403);
+}
+
 // Throttle resends per phone number so one number can't be used to spam
 // itself (or someone else's phone) with OTP messages. Computed entirely by
 // MySQL's own clock (TIMESTAMPDIFF against NOW()) rather than mixing in

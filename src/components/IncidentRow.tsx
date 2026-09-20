@@ -17,7 +17,7 @@ const KIND_ICON: Record<Incident['kind'], keyof typeof Ionicons.glyphMap> = {
 const STATUS_LABEL: Record<Incident['status'], string> = {
   pending: 'Sending…',
   sent: 'Delivered silently',
-  partial: 'Needs a tap to send',
+  partial: 'Partly delivered',
   failed: 'Failed — logged locally',
   saved: 'Saved',
 };

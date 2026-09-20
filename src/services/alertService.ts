@@ -1,6 +1,7 @@
 import * as SMS from 'expo-sms';
 
 import { EmergencyContact, AlertChannel, IncidentLocation } from '@/types';
+import { authHeaders } from '@/services/authService';
 import { locationMapsUrl } from '@/services/locationService';
 
 export interface AlertOutcome {
@@ -56,7 +57,7 @@ async function sendViaRelay(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : null),
+          ...authHeaders(authToken),
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
@@ -91,12 +92,15 @@ async function sendViaRelay(
 }
 
 /**
- * Opens the native SMS composer prefilled to every recipient. This is NOT
- * part of the automatic SOS path any more — it used to fire whenever the
- * relay failed, which meant a "silent" SOS would pop a compose screen and
- * sit there waiting for a tap that a person in danger may never be able to
- * give. It is now only reachable when someone deliberately chooses to resend
- * a failed alert by hand from History.
+ * Opens the native SMS composer prefilled to every recipient.
+ *
+ * This is NOT part of the automatic path and never runs on its own. Alerts
+ * are sent by the RESQ server through eBulkSMS without the person touching
+ * anything. This exists only as a deliberate, user-initiated last resort for
+ * an alert that already failed to deliver — reachable from History, nowhere
+ * else. It used to fire automatically whenever the relay failed, which meant
+ * a "silent" SOS would pop a compose screen and wait for a tap that someone
+ * in danger may never be able to give.
  */
 export async function sendViaComposer(
   recipients: EmergencyContact[],
@@ -159,8 +163,8 @@ export async function sendSilentAlert(params: {
   if (result.ok) return { channel: 'webhook', status: 'sent' };
 
   // Deliberately NOT falling back to the SMS composer here. A failed SOS is
-  // logged and surfaced in History where it can be resent by hand; silently
-  // swapping in a screen that needs a tap would be worse than useless in the
-  // situation this app exists for.
+  // logged and surfaced in History, where the person can choose to send it
+  // themselves; silently swapping in a screen that needs a tap would be worse
+  // than useless in the situation this app exists for.
   return { channel: 'local-only', status: 'failed', error: result.error };
 }
