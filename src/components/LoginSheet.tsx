@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -111,6 +111,20 @@ export function LoginSheet({ visible }: { visible: boolean }) {
             contentContainerStyle={styles.scroll}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled">
+            {/* The wordmark carries the brand here so the headline below can
+                stay about the task ("verify your phone number") rather than
+                doubling as the logo. */}
+            <Image
+              // Relative rather than the @/assets alias: the alias is declared
+              // in tsconfig but nothing else imports through it, and a Metro
+              // resolution failure would only show up at build time.
+              source={require('../../assets/images/logo-wordmark.png')}
+              style={styles.wordmark}
+              resizeMode="contain"
+              accessibilityRole="image"
+              accessibilityLabel="RESQ"
+            />
+
             <View style={styles.heroWrap}>
               <View
                 style={[
@@ -225,9 +239,12 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
     paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.six,
+    paddingTop: Spacing.four,
     paddingBottom: Spacing.four,
   },
+  // Sized by width with height auto-derived from the asset's own ratio, so it
+  // never distorts on a narrow phone.
+  wordmark: { width: 150, height: 34, marginBottom: Spacing.five, alignSelf: 'center' },
   heroWrap: { alignItems: 'center', marginBottom: Spacing.four },
   heroCircle: { alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 28, lineHeight: 34, textAlign: 'center' },
