@@ -14,13 +14,43 @@ const KIND_ICON: Record<Incident['kind'], keyof typeof Ionicons.glyphMap> = {
   report: 'document-text',
 };
 
-const STATUS_LABEL: Record<Incident['status'], string> = {
-  pending: 'Sending…',
-  sent: 'Delivered silently',
-  partial: 'Partly delivered',
-  failed: 'Failed — logged locally',
-  saved: 'Saved',
-};
+/**
+ * Status wording depends on what kind of incident it is. A recording that is
+ * still running was reading "Sending…" and a recording whose file could not be
+ * found read "Failed — logged locally", both of which describe an SOS, not a
+ * recording — and neither told you what had actually gone wrong.
+ */
+function statusLabel(incident: Incident): string {
+  const { kind, status } = incident;
+
+  if (kind === 'recording') {
+    switch (status) {
+      case 'pending': return 'Recording now…';
+      case 'saved': return 'Saved to this phone';
+      case 'sent': return 'Saved to this phone';
+      case 'partial': return 'Saved, with problems';
+      case 'failed': return 'Recording failed';
+    }
+  }
+
+  if (kind === 'report') {
+    switch (status) {
+      case 'pending': return 'Sending report…';
+      case 'sent': return 'Report sent';
+      case 'partial': return 'Report partly sent';
+      case 'saved': return 'Report saved';
+      case 'failed': return 'Report not sent';
+    }
+  }
+
+  switch (status) {
+    case 'pending': return 'Sending…';
+    case 'sent': return 'Delivered to your contacts';
+    case 'partial': return 'Partly delivered';
+    case 'saved': return 'Saved';
+    case 'failed': return 'Not delivered';
+  }
+}
 
 export function IncidentRow({ incident, onPress }: { incident: Incident; onPress?: () => void }) {
   const theme = useTheme();
@@ -44,7 +74,7 @@ export function IncidentRow({ incident, onPress }: { incident: Incident; onPress
           {new Date(incident.createdAt).toLocaleString()} · via {incident.triggeredBy}
         </ThemedText>
         <ThemedText type="small" numberOfLines={1} style={{ color: statusColor }}>
-          {STATUS_LABEL[incident.status]}
+          {statusLabel(incident)}
         </ThemedText>
       </View>
       {incident.location ? (

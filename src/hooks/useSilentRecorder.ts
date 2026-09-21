@@ -42,6 +42,15 @@ export function useSilentRecorder() {
     // button did visibly nothing. Just try to stop the real recorder
     // directly; if nothing was actually recording, expo-audio's own
     // rejection is caught below and we fall through cleanly.
+    // Read the uri BEFORE stopping as well as after. expo-audio types it as
+    // `string | null`, and which side of stop() it is populated on varies —
+    // on some platforms it is set while recording and cleared on stop, on
+    // others it only appears once stop() resolves. Relying on the post-stop
+    // value alone meant a perfectly good recording was thrown away as
+    // "Failed", because this returned null and the caller marked the
+    // incident failed. Taking whichever one is non-null covers both.
+    const uriBeforeStop = recorder.uri;
+
     try {
       await recorder.stop();
     } catch (error) {
@@ -51,9 +60,9 @@ export function useSilentRecorder() {
     const durationMs = startedAtRef.current ? Date.now() - startedAtRef.current : 0;
     startedAtRef.current = null;
 
-    const cacheUri = recorder.uri;
+    const cacheUri = recorder.uri ?? uriBeforeStop;
     if (!cacheUri) {
-      console.warn('[recorder] stopped but the recorder produced no file');
+      console.warn('[recorder] stopped but no file uri was available before or after stop()');
       pulseFailed();
       return null;
     }

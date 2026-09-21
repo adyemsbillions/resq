@@ -96,7 +96,10 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       const started = await recorder.start();
       if (!started) {
         if (!attached) {
-          await updateIncident(incidentId, { status: 'failed', error: 'Could not start the microphone.' });
+          await updateIncident(incidentId, {
+            status: 'failed',
+            error: 'The microphone could not be opened. Check that RESQ still has microphone permission, and that no other app is using it.',
+          });
         }
         await refreshIncidents();
         activeRecordingIncidentId.current = null;
@@ -212,7 +215,10 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
           : { status: 'saved', recordingUri: result.uri, recordingDurationMs: result.durationMs },
       );
     } else if (!attached) {
-      await updateIncident(incidentId, { status: 'failed', error: 'Recording could not be saved.' });
+      await updateIncident(incidentId, {
+        status: 'failed',
+        error: 'The recording stopped but no audio file was produced, so there was nothing to save.',
+      });
     }
     activeRecordingIncidentId.current = null;
     activeRecordingIsAttached.current = false;

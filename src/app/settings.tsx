@@ -9,10 +9,11 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
+import { clearIncidents } from '@/services/incidentService';
 
 export default function SettingsScreen() {
   const theme = useTheme();
-  const { settings, saveSettings } = useResQ();
+  const { settings, saveSettings, incidents, refreshIncidents } = useResQ();
   const [sosPhrase, setSosPhrase] = useState(settings.sosPhrase);
   const [recordPhrase, setRecordPhrase] = useState(settings.recordPhrase);
   const [stopPhrase, setStopPhrase] = useState(settings.stopPhrase);
@@ -38,6 +39,24 @@ export default function SettingsScreen() {
     });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
+  };
+
+  const wipeHistory = () => {
+    Alert.alert(
+      'Clear history',
+      `This deletes all ${incidents.length} entries from this phone, including any saved recordings' references. It cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: async () => {
+            await clearIncidents();
+            await refreshIncidents();
+          },
+        },
+      ],
+    );
   };
 
   const signOut = () => {
@@ -147,6 +166,21 @@ export default function SettingsScreen() {
               connection at the moment an alert fires, and why a failed alert is recorded in History rather
               than quietly disappearing.
             </ThemedText>
+          </SectionCard>
+
+          <SectionCard
+            title="History"
+            subtitle={
+              incidents.length > 0
+                ? `${incidents.length} entries stored on this phone. Entries written by an older version of RESQ can describe behaviour the app no longer has — clearing gives you a clean slate.`
+                : 'Nothing logged on this phone yet.'
+            }>
+            <PrimaryButton
+              label="Clear history"
+              variant="outline"
+              disabled={incidents.length === 0}
+              onPress={wipeHistory}
+            />
           </SectionCard>
 
           <SectionCard title="Welcome walkthrough" subtitle="Replays the intro screens shown on first launch.">
