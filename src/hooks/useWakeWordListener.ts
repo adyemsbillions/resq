@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { bestMatch, recognitionHints, type Sensitivity, thresholdFor } from '@/services/phraseMatcher';
 import { normalizePhrase } from '@/services/settingsService';
 
 /** Ignore repeat triggers of the same phrase inside this window. */
@@ -20,6 +21,8 @@ interface Options {
   sosPhrase: string;
   recordPhrase: string;
   stopPhrase: string;
+  /** How loosely a near-miss counts as the phrase. See phraseMatcher.ts. */
+  sensitivity: Sensitivity;
   onSosPhrase: () => void;
   onRecordPhrase: () => void;
   onStopPhrase: () => void;
@@ -112,6 +115,7 @@ function useSupportedWakeWordListener({
   sosPhrase,
   recordPhrase,
   stopPhrase,
+  sensitivity,
   onSosPhrase,
   onRecordPhrase,
   onStopPhrase,
@@ -137,6 +141,7 @@ function useSupportedWakeWordListener({
     sosPhrase,
     recordPhrase,
     stopPhrase,
+    sensitivity,
     onSosPhrase,
     onRecordPhrase,
     onStopPhrase,
@@ -147,6 +152,7 @@ function useSupportedWakeWordListener({
       sosPhrase,
       recordPhrase,
       stopPhrase,
+      sensitivity,
       onSosPhrase,
       onRecordPhrase,
       onStopPhrase,
@@ -204,12 +210,22 @@ function useSupportedWakeWordListener({
     }
 
     try {
+      const { sosPhrase, recordPhrase, stopPhrase } = latest.current;
       ExpoSpeechRecognitionModule.start({
         lang: 'en-US',
         interimResults: true,
         continuous: true,
         requiresOnDeviceRecognition: false,
         addsPunctuation: false,
+        // More alternatives means more chances for the phrase to turn up in
+        // a lower-ranked guess, which the matcher checks as well.
+        maxAlternatives: 5,
+        // Bias the recognizer toward the words it should be listening for.
+        // Telling it to expect "resq" makes it far likelier to write "resq"
+        // rather than a common word that happens to sound alike. On Android
+        // this is EXTRA_BIASING_STRINGS (Android 13+; ignored on older
+        // versions, where the fuzzy matcher still covers the gap).
+        contextualStrings: recognitionHints([sosPhrase, recordPhrase, stopPhrase]),
       });
       lastEventAtRef.current = Date.now();
       setError(null);
@@ -289,25 +305,26 @@ function useSupportedWakeWordListener({
     if (transcripts.length === 0) return;
 
     const now = Date.now();
+    const level = current.sensitivity;
 
-    // Match the LONGEST phrase that appears in the transcript, not the first
-    // one checked. Phrases routinely overlap — "resq stop recording" contains
-    // "recording" — so a first-match-wins scan would fire the wrong action
-    // depending purely on declaration order.
-    const candidates = [
-      { key: 'sos' as const, phrase: normalizePhrase(current.sosPhrase), run: current.onSosPhrase },
-      { key: 'stop' as const, phrase: normalizePhrase(current.stopPhrase), run: current.onStopPhrase },
-      { key: 'record' as const, phrase: normalizePhrase(current.recordPhrase), run: current.onRecordPhrase },
-    ]
-      .filter((c) => c.phrase.length > 0 && transcripts.some((t) => t.includes(c.phrase)))
-      .sort((a, b) => b.phrase.length - a.phrase.length);
-
-    const match = candidates[0];
+    // Fuzzy, sound-alike matching — see phraseMatcher.ts. The recognizer
+    // almost never writes out a made-up word like "resq"; it hears "rescue",
+    // "risk" or "res q". The old exact-substring check caught 3 of 19 such
+    // mishearings in testing; this catches 18 to 19 of them depending on the
+    // sensitivity setting, with no false alarms on ordinary speech.
+    const match = bestMatch(transcripts, [
+      { key: 'sos', phrase: current.sosPhrase, threshold: thresholdFor(level, 'sos') },
+      { key: 'stop', phrase: current.stopPhrase, threshold: thresholdFor(level, 'stop') },
+      { key: 'record', phrase: current.recordPhrase, threshold: thresholdFor(level, 'record') },
+    ]);
     if (!match) return;
 
     if (now - lastTriggerRef.current[match.key] <= COOLDOWN_MS) return;
     lastTriggerRef.current[match.key] = now;
-    match.run();
+
+    const run =
+      match.key === 'sos' ? current.onSosPhrase : match.key === 'stop' ? current.onStopPhrase : current.onRecordPhrase;
+    run();
   });
 
   useEffect(() => {

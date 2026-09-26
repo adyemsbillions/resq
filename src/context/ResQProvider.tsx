@@ -294,6 +294,7 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     sosPhrase: settings.sosPhrase,
     recordPhrase: settings.recordPhrase,
     stopPhrase: settings.stopPhrase,
+    sensitivity: settings.phraseSensitivity,
     onSosPhrase: handleSosPhrase,
     onRecordPhrase: handleRecordPhrase,
     onStopPhrase: handleStopPhrase,

@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IncidentRow } from '@/components/IncidentRow';
+import { RecordingPlayer } from '@/components/RecordingPlayer';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SectionCard } from '@/components/SectionCard';
 import { ThemedText } from '@/components/themed-text';
@@ -17,7 +18,7 @@ import { Incident } from '@/types';
 
 export default function HistoryScreen() {
   const theme = useTheme();
-  const { incidents, contacts, settings, refreshIncidents } = useResQ();
+  const { incidents, contacts, settings, refreshIncidents, isRecording } = useResQ();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
@@ -115,9 +116,11 @@ export default function HistoryScreen() {
                         />
                       ) : null}
                       {incident.recordingUri ? (
-                        <ThemedText type="small" themeColor="textSecondary">
-                          Recording saved on-device ({Math.round((incident.recordingDurationMs ?? 0) / 1000)}s).
-                        </ThemedText>
+                        <RecordingPlayer
+                          uri={incident.recordingUri}
+                          fallbackDurationMs={incident.recordingDurationMs}
+                          recordingInProgress={isRecording}
+                        />
                       ) : null}
                       <ThemedText type="smallBold">File a police report for this incident</ThemedText>
                       <TextInput

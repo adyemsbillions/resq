@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -10,6 +10,26 @@ import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/th
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
 import { clearIncidents } from '@/services/incidentService';
+
+import type { AppSettings } from '@/types';
+
+const SENSITIVITY_LEVELS: { key: AppSettings['phraseSensitivity']; label: string; hint: string }[] = [
+  {
+    key: 'strict',
+    label: 'Strict',
+    hint: 'Fires only when the phrase is heard almost exactly. Fewest accidental triggers, but you may need to repeat yourself.',
+  },
+  {
+    key: 'balanced',
+    label: 'Balanced',
+    hint: 'Catches most mishearings while staying cautious. A good choice if you talk near your phone a lot.',
+  },
+  {
+    key: 'sensitive',
+    label: 'Sensitive',
+    hint: 'Catches the most mishearings, so the phrase rarely needs repeating. Recommended for an emergency app.',
+  },
+];
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -131,6 +151,38 @@ export default function SettingsScreen() {
           </SectionCard>
 
           <SectionCard
+            title="How closely to listen"
+            subtitle="Speech recognition often mishears — “resq” comes through as “rescue” or “risk”. Higher sensitivity catches more of those. Your SOS phrase is always held a little stricter than the recording phrases, so ordinary conversation doesn’t text your contacts.">
+            <View style={styles.levelRow}>
+              {SENSITIVITY_LEVELS.map((level) => {
+                const active = settings.phraseSensitivity === level.key;
+                return (
+                  <Pressable
+                    key={level.key}
+                    onPress={() => saveSettings({ phraseSensitivity: level.key })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.levelChip,
+                      {
+                        borderColor: active ? 'transparent' : theme.border,
+                        backgroundColor: active ? theme.text : 'transparent',
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: active ? theme.background : theme.text }}>
+                      {level.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <ThemedText type="small" themeColor="textSecondary">
+              {SENSITIVITY_LEVELS.find((l) => l.key === settings.phraseSensitivity)?.hint}
+            </ThemedText>
+          </SectionCard>
+
+          <SectionCard
             title="Delivery server"
             subtitle="Where RESQ sends your alerts so they go out automatically. This is filled in for you when you sign in — only change it if you are running your own server.">
             <Field
@@ -248,6 +300,13 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: { marginTop: -Spacing.three },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  levelRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  levelChip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one + 2,
+  },
   field: { gap: Spacing.one },
   input: {
     borderWidth: StyleSheet.hairlineWidth,

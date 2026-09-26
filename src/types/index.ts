@@ -40,6 +40,13 @@ export interface AppSettings {
   recordPhrase: string;
   /** Spoken phrase that ends an in-progress recording and saves it. */
   stopPhrase: string;
+  /**
+   * How close a spoken phrase has to be to count. 'sensitive' catches the most
+   * mishearings; 'strict' fires only on a near-exact match. The SOS phrase is
+   * always held a little stricter than the recording phrases, since a false
+   * SOS texts your contacts and a false recording just saves some audio.
+   */
+  phraseSensitivity: 'strict' | 'balanced' | 'sensitive';
   wakeListeningEnabled: boolean;
   autoRecordOnSos: boolean;
   webhookUrl: string;
@@ -55,6 +62,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sosPhrase: 'help me resq',
   recordPhrase: 'resq start recording',
   stopPhrase: 'resq stop recording',
+  phraseSensitivity: 'sensitive',
   wakeListeningEnabled: false,
   autoRecordOnSos: true,
   webhookUrl: '',
