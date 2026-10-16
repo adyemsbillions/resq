@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LoginSheet } from '@/components/LoginSheet';
@@ -9,7 +10,7 @@ import { SectionCard } from '@/components/SectionCard';
 import { StatusRing } from '@/components/StatusRing';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Shadows, Spacing } from '@/constants/theme';
+import { BottomTabInset, MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -31,6 +32,7 @@ export default function HomeScreen() {
 
   const armed = settings.wakeListeningEnabled;
   const lastIncident = incidents[0];
+  const statusTone = armed ? theme.safe : theme.textSecondary;
 
   const handleTrigger = async () => {
     setSending(true);
@@ -59,98 +61,118 @@ export default function HomeScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <View style={styles.headerRow}>
-            <View style={styles.headerText}>
-              <ThemedText type="title" numberOfLines={1}>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.brandRow}>
+              <View style={[styles.brandMark, { backgroundColor: theme.danger }]}>
+                <Ionicons name="shield-half" size={18} color="#FFFFFF" />
+              </View>
+              <ThemedText type="heading" style={styles.brandText}>
                 RESQ
               </ThemedText>
-              <ThemedText themeColor="textSecondary" numberOfLines={2}>
-                {armed ? 'Armed — listening for your wake phrase' : 'Disarmed'}
-              </ThemedText>
             </View>
-            <View
-              style={[
-                styles.pill,
-                { backgroundColor: armed ? theme.safeSoft : theme.backgroundElement, borderColor: theme.border },
-              ]}>
-              <View style={[styles.dot, { backgroundColor: armed ? theme.safe : theme.textSecondary }]} />
-              <ThemedText
-                type="small"
-                numberOfLines={1}
-                style={{ color: armed ? theme.safeStrong : theme.textSecondary }}>
-                {armed ? (isListening ? 'Listening' : 'Starting…') : 'Off'}
-              </ThemedText>
-              <Switch
-                value={armed}
-                onValueChange={toggleArmed}
-                trackColor={{ true: theme.safe, false: theme.backgroundSelected }}
-              />
-            </View>
+            <ThemedText type="label" themeColor="textTertiary">
+              {armed ? 'Protected' : 'Standby'}
+            </ThemedText>
           </View>
 
+          {/* Arm control */}
+          <Pressable
+            onPress={() => toggleArmed(!armed)}
+            style={[
+              styles.armCard,
+              Shadows.card,
+              {
+                backgroundColor: theme.surface,
+                borderColor: armed ? theme.safe : theme.border,
+              },
+            ]}>
+            <View style={[styles.armDotWrap, { backgroundColor: armed ? theme.safeSoft : theme.surfaceSunken }]}>
+              <View style={[styles.armDot, { backgroundColor: statusTone }]} />
+            </View>
+            <View style={styles.armText}>
+              <ThemedText type="smallBold">
+                {armed ? (isListening ? 'Armed · listening' : 'Armed · starting…') : 'Disarmed'}
+              </ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">
+                {armed
+                  ? 'Listening for your wake phrase'
+                  : 'Turn on to listen for your wake phrase'}
+              </ThemedText>
+            </View>
+            <Switch
+              value={armed}
+              onValueChange={toggleArmed}
+              trackColor={{ true: theme.safe, false: theme.backgroundSelected }}
+              thumbColor="#FFFFFF"
+            />
+          </Pressable>
+
+          {/* SOS */}
           <View style={styles.ringWrap}>
             <StatusRing onTrigger={handleTrigger} busy={sending} />
+            <ThemedText type="caption" themeColor="textTertiary" style={styles.ringHint}>
+              Hold the ring to alert your contacts with your location
+            </ThemedText>
           </View>
 
           {listenerError ? (
-            <SectionCard style={{ borderColor: theme.danger }}>
-              <ThemedText type="small" style={{ color: theme.danger }}>
-                Wake-phrase listener: {listenerError}
+            <View style={[styles.banner, { backgroundColor: theme.dangerSoft, borderColor: theme.danger }]}>
+              <Ionicons name="warning-outline" size={16} color={theme.danger} />
+              <ThemedText type="caption" style={{ color: theme.danger, flex: 1 }}>
+                {listenerError}
               </ThemedText>
-            </SectionCard>
+            </View>
           ) : null}
 
+          {/* Status strip */}
+          <View style={styles.statRow}>
+            <StatTile
+              icon="people"
+              label="Contacts"
+              value={String(contacts.length)}
+              tone={contacts.length > 0 ? theme.safe : theme.danger}
+            />
+            <StatTile
+              icon="navigate"
+              label="Location"
+              value={settings.locationGrantedAt ? 'On' : 'Ask'}
+              tone={settings.locationGrantedAt ? theme.safe : theme.textSecondary}
+            />
+            <StatTile
+              icon="time"
+              label="Last alert"
+              value={lastIncident ? new Date(lastIncident.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
+              tone={theme.text}
+            />
+          </View>
+
+          {/* Silent recording */}
           <SectionCard
-            title="Silent recording"
+            icon={isRecording ? 'radio-button-on' : 'mic'}
+            iconColor={isRecording ? theme.danger : theme.text}
+            iconBackground={isRecording ? theme.dangerSoft : theme.surfaceSunken}
+            title={isRecording ? 'Recording now' : 'Silent recording'}
             subtitle={
               isRecording
-                ? `Recording now — say “${settings.stopPhrase}”, or tap below, to stop and save.`
-                : `Say “${settings.recordPhrase}” to start recording hands-free.`
+                ? `Say “${settings.stopPhrase}”, or tap below, to stop and save.`
+                : `Records audio to this phone only. Say “${settings.recordPhrase}” hands-free.`
             }>
             <PrimaryButton
               label={isRecording ? 'Stop and save recording' : 'Start silent recording'}
               variant={isRecording ? 'danger' : 'outline'}
+              icon={isRecording ? 'stop' : 'mic-outline'}
               onPress={() => toggleSilentRecording('manual')}
             />
           </SectionCard>
 
-          <SectionCard title="At a glance">
-            <View style={styles.statsRow}>
-              <Stat label="Contacts" value={String(contacts.length)} />
-              <Stat label="Incidents" value={String(incidents.length)} />
-              <Stat
-                label="Last alert"
-                value={lastIncident ? new Date(lastIncident.createdAt).toLocaleDateString() : '—'}
-              />
-            </View>
-          </SectionCard>
-
-          <SectionCard title="Your phrases" subtitle="Change these any time in Settings.">
-            <View style={styles.phraseRow}>
-              <ThemedText type="smallBold" style={{ color: theme.danger }}>
-                “{settings.sosPhrase}”
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Texts your contacts your location and starts recording. Sent automatically — you never
-                tap anything. Your phone buzzes to confirm.
-              </ThemedText>
-            </View>
-            <View style={styles.phraseRow}>
-              <ThemedText type="smallBold" style={{ color: theme.safe }}>
-                “{settings.recordPhrase}”
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Starts a recording saved to this phone only.
-              </ThemedText>
-            </View>
-            <View style={styles.phraseRow}>
-              <ThemedText type="smallBold" style={{ color: theme.safe }}>
-                “{settings.stopPhrase}”
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Ends the recording and saves it to History.
-              </ThemedText>
-            </View>
+          {/* Phrases */}
+          <SectionCard icon="chatbubble-ellipses" title="Your phrases" subtitle="Change these any time in Settings.">
+            <PhraseLine color={theme.danger} phrase={settings.sosPhrase} desc="Texts your contacts your location and starts recording — automatically, no tap." />
+            <View style={[styles.divider, { backgroundColor: theme.hairline }]} />
+            <PhraseLine color={theme.safe} phrase={settings.recordPhrase} desc="Starts a recording saved to this phone only." />
+            <View style={[styles.divider, { backgroundColor: theme.hairline }]} />
+            <PhraseLine color={theme.safe} phrase={settings.stopPhrase} desc="Ends the recording and saves it to History." />
           </SectionCard>
         </ScrollView>
       </SafeAreaView>
@@ -163,14 +185,39 @@ export default function HomeScreen() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function StatTile({
+  icon,
+  label,
+  value,
+  tone,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string;
+  tone: string;
+}) {
+  const theme = useTheme();
   return (
-    <View style={styles.stat}>
-      <ThemedText type="subtitle" style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+    <View style={[styles.statTile, { backgroundColor: theme.surface, borderColor: theme.border }, Shadows.card]}>
+      <Ionicons name={icon} size={16} color={tone} />
+      <ThemedText type="subtitle" numberOfLines={1} adjustsFontSizeToFit style={{ color: tone, marginTop: 2 }}>
         {value}
       </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+      <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
         {label}
+      </ThemedText>
+    </View>
+  );
+}
+
+function PhraseLine({ color, phrase, desc }: { color: string; phrase: string; desc: string }) {
+  return (
+    <View style={styles.phraseRow}>
+      <ThemedText type="smallBold" style={{ color }}>
+        “{phrase}”
+      </ThemedText>
+      <ThemedText type="caption" themeColor="textSecondary">
+        {desc}
       </ThemedText>
     </View>
   );
@@ -179,44 +226,67 @@ function Stat({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
-  // The ScrollView's outer `style` (not just contentContainerStyle) must be
-  // explicitly bounded to 100% width. Without it, sitting inside a parent
-  // that uses alignItems:'center' (shrink-to-content on the cross axis)
-  // lets the ScrollView size itself off its own unwrapped content instead of
-  // the screen — which is what was pushing long paragraphs and rows past
-  // the right edge of the device instead of wrapping them.
   scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.four,
     paddingBottom: BottomTabInset + Spacing.four,
-    gap: Spacing.four,
+    gap: Spacing.three,
   },
-  headerRow: {
+  header: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginTop: Spacing.three,
-    gap: Spacing.two,
-  },
-  headerText: { flexShrink: 1, minWidth: 0, flexBasis: 140 },
-  pill: {
-    flexDirection: 'row',
-    flexShrink: 0,
     alignItems: 'center',
-    gap: Spacing.one,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    ...Shadows.card,
+    marginTop: Spacing.three,
+    marginBottom: Spacing.one,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  phraseRow: { gap: 2 },
-  ringWrap: { alignItems: 'center', paddingVertical: Spacing.five },
-  statsRow: { flexDirection: 'row' },
-  stat: { flex: 1, alignItems: 'center', gap: 2, minWidth: 0, paddingHorizontal: Spacing.one },
-  statValue: { fontSize: 26, lineHeight: 30, fontWeight: 800 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  brandMark: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandText: { fontSize: 20, fontWeight: '800', letterSpacing: 0.5 },
+  armCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    padding: Spacing.three,
+    borderRadius: Radius.large,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  armDotWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  armDot: { width: 12, height: 12, borderRadius: 6 },
+  armText: { flex: 1, minWidth: 0, gap: 1 },
+  ringWrap: { alignItems: 'center', paddingTop: Spacing.four, paddingBottom: Spacing.two, gap: Spacing.three },
+  ringHint: { textAlign: 'center', maxWidth: 240 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: Radius.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  statRow: { flexDirection: 'row', gap: Spacing.two },
+  statTile: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'flex-start',
+    gap: 2,
+    padding: Spacing.three,
+    borderRadius: Radius.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  phraseRow: { gap: 3 },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.one },
 });

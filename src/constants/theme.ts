@@ -1,9 +1,16 @@
 /**
- * RESQ brand palette — white, black, green, red, on purpose:
+ * RESQ design system — white, black, green, red, on purpose:
  *  - green  = safe / armed / all-clear
  *  - red    = danger / SOS / recording live
  *  - black & white = the neutral chrome everything else sits on
  * No other hues are introduced anywhere in the app.
+ *
+ * The palette is layered: `background` is the page canvas, `surface` is a card
+ * sitting on it, and `surfaceElevated` is a control lifted above the card. In
+ * dark mode these step from near-black up through two greys so depth reads
+ * without a single shadow — the detail that separates a premium product from a
+ * flat template. Older token names (backgroundElement/backgroundSelected) are
+ * kept as aliases so nothing that referenced them breaks.
  */
 
 import '@/global.css';
@@ -14,40 +21,70 @@ export const Colors = {
   light: {
     text: '#0B0B0C',
     textSecondary: '#5B5F66',
-    background: '#FFFFFF',
-    backgroundElement: '#F4F5F6',
+    textTertiary: '#8A8F97',
+
+    background: '#F6F7F9',
+    surface: '#FFFFFF',
+    surfaceElevated: '#FFFFFF',
+    surfaceSunken: '#EEF0F3',
+    // Back-compat aliases
+    backgroundElement: '#FFFFFF',
     backgroundSelected: '#E9EAEC',
-    border: '#E3E4E7',
 
-    safe: '#1AA260',
-    safeSoft: '#E4F6ED',
-    safeStrong: '#12784A',
+    border: '#E4E6EA',
+    borderStrong: '#D3D6DB',
+    hairline: '#ECEEF1',
 
-    danger: '#E11D2E',
-    dangerSoft: '#FDE7E9',
-    dangerStrong: '#B3101F',
+    safe: '#12A150',
+    safeSoft: '#E3F6EC',
+    safeStrong: '#0B7A3C',
+
+    danger: '#E4152B',
+    dangerSoft: '#FDE8EA',
+    dangerStrong: '#B10D20',
+
+    warning: '#B5730A',
+    warningSoft: '#FBEFD9',
 
     onDanger: '#FFFFFF',
     onSafe: '#FFFFFF',
+
+    overlay: 'rgba(11,11,12,0.45)',
+    shadow: '#0B0B0C',
   },
   dark: {
-    text: '#FFFFFF',
-    textSecondary: '#A6ABB3',
-    background: '#000000',
-    backgroundElement: '#17181A',
-    backgroundSelected: '#232427',
-    border: '#2A2C30',
+    text: '#F6F7F8',
+    textSecondary: '#9BA1A9',
+    textTertiary: '#6C727B',
 
-    safe: '#2ECC71',
+    background: '#0A0B0C',
+    surface: '#141619',
+    surfaceElevated: '#1C1F23',
+    surfaceSunken: '#0E0F11',
+    // Back-compat aliases
+    backgroundElement: '#141619',
+    backgroundSelected: '#262A30',
+
+    border: '#262A30',
+    borderStrong: '#343941',
+    hairline: '#1E2126',
+
+    safe: '#2FD27A',
     safeSoft: '#0F2A1C',
-    safeStrong: '#34D399',
+    safeStrong: '#38E089',
 
-    danger: '#FF453A',
-    dangerSoft: '#3A1315',
-    dangerStrong: '#FF6961',
+    danger: '#FF4D47',
+    dangerSoft: '#2A1113',
+    dangerStrong: '#FF6F6A',
+
+    warning: '#E0A33B',
+    warningSoft: '#2A2110',
 
     onDanger: '#FFFFFF',
     onSafe: '#04140C',
+
+    overlay: 'rgba(0,0,0,0.6)',
+    shadow: '#000000',
   },
 } as const;
 
@@ -86,8 +123,9 @@ export const Spacing = {
 
 export const Radius = {
   small: 10,
-  medium: 16,
-  large: 24,
+  medium: 14,
+  large: 20,
+  xlarge: 28,
   pill: 999,
 } as const;
 
@@ -95,26 +133,25 @@ export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
 
 /**
- * Elevation presets — the one piece of visual depth this app was missing.
- * Every card, button and floating control used a flat fill + hairline
- * border and nothing else, which is what reads as "generic/AI-generated"
- * at a glance. iOS gets a real shadow; Android gets its elevation
- * equivalent (shadow* properties are silently ignored there).
+ * Elevation presets. iOS gets a real shadow; Android gets its elevation
+ * equivalent (shadow* properties are silently ignored there). In dark mode a
+ * black shadow mostly disappears, which is why the surfaces above are layered —
+ * depth comes from the step in surface colour, not only the shadow.
  */
 const isAndroid = Platform.OS === 'android';
 
 export const Shadows = {
   none: {},
   card: isAndroid
-    ? { elevation: 2 }
-    : { shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.06, shadowRadius: 16 },
+    ? { elevation: 1 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 14 },
   button: isAndroid
-    ? { elevation: 4 }
-    : { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.16, shadowRadius: 10 },
+    ? { elevation: 3 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.14, shadowRadius: 10 },
   buttonPressed: isAndroid
     ? { elevation: 1 }
     : { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3 },
   raised: isAndroid
-    ? { elevation: 10 }
-    : { shadowColor: '#000', shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.18, shadowRadius: 30 },
+    ? { elevation: 8 }
+    : { shadowColor: '#000', shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.2, shadowRadius: 32 },
 } as const;

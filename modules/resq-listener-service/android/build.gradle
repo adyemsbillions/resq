@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.craviifoods.resq.listener'
+version = '1.0.0'
+
+android {
+  namespace "com.craviifoods.resq.listener"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // HeadlessJsTaskContext — keeps JS timers running while backgrounded.
+  implementation 'com.facebook.react:react-android'
+}

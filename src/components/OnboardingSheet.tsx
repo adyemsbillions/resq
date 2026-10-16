@@ -10,11 +10,12 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isWakeWordSupported } from '@/hooks/useWakeWordListener';
+import { isWakeWordSupported } from '@/services/wakeListener';
 import { ensureNotificationPermission } from '@/services/notificationService';
+import { ensureSendSmsPermission, isDirectSmsSupported } from '@/services/directSmsService';
 import { useResQ } from '@/context/ResQProvider';
 
-// Same lazy-load-and-tolerate-failure approach as useWakeWordListener.ts —
+// Same lazy-load-and-tolerate-failure approach as services/wakeListener.ts —
 // see the comment there for why this can't be a plain static import.
 type SpeechRecognitionModule = typeof import('expo-speech-recognition');
 let SpeechRecognition: SpeechRecognitionModule | null = null;
@@ -27,7 +28,7 @@ if (isWakeWordSupported) {
   }
 }
 
-type Grants = { location: boolean; mic: boolean; speech: boolean; notifications: boolean };
+type Grants = { location: boolean; mic: boolean; speech: boolean; notifications: boolean; sms: boolean };
 
 type StepKey = 'welcome' | 'permissions' | 'contacts' | 'limits';
 
@@ -84,7 +85,7 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
   const { saveSettings } = useResQ();
   const [step, setStep] = useState(0);
   const [granting, setGranting] = useState(false);
-  const [grants, setGrants] = useState<Grants>({ location: false, mic: false, speech: false, notifications: false });
+  const [grants, setGrants] = useState<Grants>({ location: false, mic: false, speech: false, notifications: false, sms: false });
 
   const heroSize = Math.round(Math.min(200, Math.max(140, width * 0.5)));
   const isLast = step === STEPS.length - 1;
@@ -96,11 +97,13 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
     const mic = await requestRecordingPermissionsAsync();
     const speech = SpeechRecognition ? await SpeechRecognition.ExpoSpeechRecognitionModule.requestPermissionsAsync() : null;
     const notif = await ensureNotificationPermission();
+    const sms = isDirectSmsSupported ? await ensureSendSmsPermission() : false;
     setGrants({
       location: !!location.granted,
       mic: !!mic.granted,
       speech: !!speech?.granted,
       notifications: notif,
+      sms,
     });
     setGranting(false);
   };
@@ -173,6 +176,7 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
                   <GrantLine ok={grants.mic} label="Microphone" />
                   <GrantLine ok={grants.speech} label="Speech recognition" />
                   <GrantLine ok={grants.notifications} label="Notifications" />
+                  {isDirectSmsSupported ? <GrantLine ok={grants.sms} label="Send emergency SMS from your phone" /> : null}
                 </View>
                 {!isWakeWordSupported ? (
                   <ThemedText type="small" themeColor="textSecondary" style={styles.note}>

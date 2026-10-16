@@ -1,0 +1,169 @@
+package com.craviifoods.resq.listener
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+/**
+ * JS bridge for [ResqListenerService]. See src/services/listenerService.ts.
+ */
+class ResqListenerModule : Module() {
+
+  private val context: Context
+    get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
+  override fun definition() = ModuleDefinition {
+    Name("ResqListener")
+
+    Events("onAction")
+
+    OnStartObserving {
+      ResqListenerService.actionListener = { action ->
+        sendEvent("onAction", mapOf("action" to action))
+      }
+    }
+
+    OnStopObserving {
+      ResqListenerService.actionListener = null
+    }
+
+    /**
+     * Starts the service. Returns "ok", or why it couldn't: "no-microphone-permission"
+     * (Android rejects a microphone FGS without RECORD_AUDIO) or "background-start"
+     * (the app wasn't in the foreground — call again when it is).
+     */
+    AsyncFunction("start") { title: String, body: String ->
+      if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+        PackageManager.PERMISSION_GRANTED
+      ) {
+        return@AsyncFunction "no-microphone-permission"
+      }
+      val intent = Intent(context, ResqListenerService::class.java)
+        .setAction(ResqListenerService.ACTION_START)
+        .putExtra(ResqListenerService.EXTRA_TITLE, title)
+        .putExtra(ResqListenerService.EXTRA_BODY, body)
+      // Plain startService, not startForegroundService: it is only legal while
+      // RESQ is in the foreground (which a mic FGS needs anyway), and it avoids
+      // the "did not call startForeground in time" crash if startForeground fails.
+      try {
+        context.startService(intent)
+      } catch (e: IllegalStateException) {
+        return@AsyncFunction "background-start"
+      }
+      startKeepAliveTask()
+      "ok"
+    }
+
+    AsyncFunction("stop") {
+      ResqListenerService.setArmedFlag(context, false)
+      finishKeepAliveTask()
+      if (!ResqListenerService.isRunning) return@AsyncFunction null
+      val intent = Intent(context, ResqListenerService::class.java)
+        .setAction(ResqListenerService.ACTION_STOP)
+      try {
+        context.startService(intent)
+      } catch (e: IllegalStateException) {
+        context.stopService(Intent(context, ResqListenerService::class.java))
+      }
+      null
+    }
+
+    /** Starts a silent recording (see SilentRecorder). Rejects if the mic can't be opened. */
+    AsyncFunction("startRecording") {
+      SilentRecorder.start(context)
+    }
+
+    /** Stops it: { uri, durationMs }, or null if no usable audio was captured. */
+    AsyncFunction("stopRecording") {
+      SilentRecorder.stop()
+    }
+
+    AsyncFunction("isRunning") {
+      // Both halves have to be up: the service (mic + process alive) and the
+      // keep-alive task (JS timers running). If either dropped, JS re-arms.
+      ResqListenerService.isRunning && isKeepAliveRunning()
+    }
+
+    AsyncFunction("isIgnoringBatteryOptimizations") {
+      val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+      pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /**
+     * Opens the system battery-optimization list so the person can set RESQ to
+     * "unrestricted"/"not optimized". (The direct one-tap prompt needs a
+     * Play-restricted permission, so we send them to the setting instead.)
+     */
+    AsyncFunction("openBatterySettings") {
+      val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        context.startActivity(intent)
+      } catch (e: Exception) {
+        context.startActivity(
+          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+      }
+    }
+  }
+
+  // React Native pauses every JS timer (setTimeout/setInterval) when the app
+  // leaves the screen, unless a headless JS task is active. The wake-phrase
+  // listener restarts the recognizer with setTimeout after every pause in
+  // speech, and the SOS flow uses timers too — so without this, listening
+  // stopped after the first session in the background and only resumed when
+  // the app was reopened. While armed we keep one never-ending task running
+  // ("ResqKeepAlive", registered in src/services/listenerService.ts).
+  private var keepAliveTaskId: Int? = null
+
+  private fun reactContextOrNull(): ReactContext? = appContext.reactContext as? ReactContext
+
+  private fun isKeepAliveRunning(): Boolean {
+    val id = keepAliveTaskId ?: return false
+    val rc = reactContextOrNull() ?: return false
+    return HeadlessJsTaskContext.getInstance(rc).isTaskRunning(id)
+  }
+
+  private fun startKeepAliveTask() {
+    val rc = reactContextOrNull() ?: return
+    UiThreadUtil.runOnUiThread {
+      val tasks = HeadlessJsTaskContext.getInstance(rc)
+      val existing = keepAliveTaskId
+      if (existing != null && tasks.isTaskRunning(existing)) return@runOnUiThread
+      try {
+        keepAliveTaskId = tasks.startTask(
+          HeadlessJsTaskConfig(KEEP_ALIVE_TASK, Arguments.createMap(), 0, true),
+        )
+      } catch (e: Exception) {
+        keepAliveTaskId = null
+      }
+    }
+  }
+
+  private fun finishKeepAliveTask() {
+    val id = keepAliveTaskId ?: return
+    keepAliveTaskId = null
+    val rc = reactContextOrNull() ?: return
+    UiThreadUtil.runOnUiThread {
+      HeadlessJsTaskContext.getInstance(rc).finishTask(id)
+    }
+  }
+
+  companion object {
+    const val KEEP_ALIVE_TASK = "ResqKeepAlive"
+  }
+}

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -86,17 +87,25 @@ export default function HistoryScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title">History</ThemedText>
-          <ThemedText themeColor="textSecondary">
-            Every SOS, recording and report RESQ has ever sent, logged locally on this device. Alerts go
-            out to your contacts automatically — nothing here is waiting on you.
-          </ThemedText>
+          <View style={styles.headerBlock}>
+            <ThemedText type="title">Activity</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Every SOS, recording and report, logged on this device. Alerts go out to your contacts
+              automatically — nothing here is waiting on you.
+            </ThemedText>
+          </View>
 
           <SectionCard>
             {incidents.length === 0 ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                Nothing logged yet.
-              </ThemedText>
+              <View style={styles.empty}>
+                <View style={[styles.emptyIcon, { backgroundColor: theme.surfaceSunken }]}>
+                  <Ionicons name="time-outline" size={24} color={theme.textSecondary} />
+                </View>
+                <ThemedText type="heading">Nothing logged yet</ThemedText>
+                <ThemedText type="caption" themeColor="textSecondary" style={{ textAlign: 'center' }}>
+                  Your SOS alerts, recordings and reports will appear here.
+                </ThemedText>
+              </View>
             ) : (
               incidents.map((incident) => (
                 <View key={incident.id}>
@@ -163,6 +172,16 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
+  },
+  headerBlock: { gap: Spacing.one },
+  empty: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.three },
+  emptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.one,
   },
   detail: {
     borderWidth: StyleSheet.hairlineWidth,

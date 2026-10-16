@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PermissionCenter } from '@/components/PermissionCenter';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SectionCard } from '@/components/SectionCard';
 import { ThemedText } from '@/components/themed-text';
@@ -97,16 +98,20 @@ export default function SettingsScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title">Settings</ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.headerSubtitle}>
-            Your account, phrases, and how alerts get delivered.
-          </ThemedText>
+          <View style={styles.headerBlock}>
+            <ThemedText type="title">Settings</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Your account, phrases, and how alerts get delivered.
+            </ThemedText>
+          </View>
 
-          <SectionCard title="Account" subtitle={settings.phone ? `Signed in as ${settings.phone}` : 'Not signed in'}>
+          <PermissionCenter />
+
+          <SectionCard icon="person-circle" title="Account" subtitle={settings.phone ? `Signed in as ${settings.phone}` : 'Not signed in'}>
             <PrimaryButton label="Sign out" variant="outline" onPress={signOut} />
           </SectionCard>
 
-          <SectionCard title="Wake-phrase listening">
+          <SectionCard icon="radio" title="Wake-phrase listening">
             <View style={styles.switchRow}>
               <ThemedText type="small" themeColor="textSecondary" style={{ flex: 1 }}>
                 Listen for your wake phrase while RESQ is open
@@ -129,7 +134,7 @@ export default function SettingsScreen() {
             </View>
           </SectionCard>
 
-          <SectionCard title="Phrases" subtitle="Use a short, distinctive multi-word phrase to avoid accidental triggers. Keep the three clearly different from each other.">
+          <SectionCard icon="chatbubble-ellipses" title="Phrases" subtitle="Use a short, distinctive multi-word phrase to avoid accidental triggers. Keep the three clearly different from each other.">
             <Field
               label="SOS phrase — alerts your contacts and starts recording"
               value={sosPhrase}
@@ -151,6 +156,7 @@ export default function SettingsScreen() {
           </SectionCard>
 
           <SectionCard
+            icon="options"
             title="How closely to listen"
             subtitle="Speech recognition often mishears — “resq” comes through as “rescue” or “risk”. Higher sensitivity catches more of those. Your SOS phrase is always held a little stricter than the recording phrases, so ordinary conversation doesn’t text your contacts.">
             <View style={styles.levelRow}>
@@ -183,6 +189,7 @@ export default function SettingsScreen() {
           </SectionCard>
 
           <SectionCard
+            icon="cloud-upload"
             title="Delivery server"
             subtitle="Where RESQ sends your alerts so they go out automatically. This is filled in for you when you sign in — only change it if you are running your own server.">
             <Field
@@ -195,7 +202,7 @@ export default function SettingsScreen() {
             />
           </SectionCard>
 
-          <SectionCard title="Police reporting" subtitle="Used for formal reports you file from an incident in History.">
+          <SectionCard icon="shield-checkmark" title="Police reporting" subtitle="Used for formal reports you file from an incident in History.">
             <Field
               label="Report email"
               value={policeEmail}
@@ -209,7 +216,7 @@ export default function SettingsScreen() {
 
           <PrimaryButton label={saved ? 'Saved' : 'Save changes'} variant="safe" onPress={save} />
 
-          <SectionCard title="How your alerts are sent">
+          <SectionCard icon="information-circle" title="How your alerts are sent">
             <ThemedText type="small" themeColor="textSecondary">
               Your contacts are texted automatically — you never open your message app and never tap send.
               Android and iOS both block apps from sending SMS on their own, so RESQ does the one thing
@@ -221,6 +228,7 @@ export default function SettingsScreen() {
           </SectionCard>
 
           <SectionCard
+            icon="time"
             title="History"
             subtitle={
               incidents.length > 0
@@ -235,7 +243,7 @@ export default function SettingsScreen() {
             />
           </SectionCard>
 
-          <SectionCard title="Welcome walkthrough" subtitle="Replays the intro screens shown on first launch.">
+          <SectionCard icon="sparkles" title="Welcome walkthrough" subtitle="Replays the intro screens shown on first launch.">
             <PrimaryButton
               label="Preview onboarding"
               variant="outline"
@@ -298,7 +306,7 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
   },
-  headerSubtitle: { marginTop: -Spacing.three },
+  headerBlock: { gap: Spacing.one },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   levelRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   levelChip: {

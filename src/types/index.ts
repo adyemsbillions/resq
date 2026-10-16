@@ -18,13 +18,13 @@ export interface IncidentLocation {
 
 export type IncidentKind = 'sos' | 'recording' | 'report';
 export type IncidentStatus = 'pending' | 'sent' | 'partial' | 'failed' | 'saved';
-export type AlertChannel = 'webhook' | 'sms-composer' | 'local-only';
+export type AlertChannel = 'device-sms' | 'webhook' | 'sms-composer' | 'local-only';
 
 export interface Incident {
   id: string;
   kind: IncidentKind;
   createdAt: number;
-  triggeredBy: 'voice' | 'manual' | 'notification';
+  triggeredBy: 'voice' | 'manual' | 'notification' | 'volume';
   location: IncidentLocation | null;
   note?: string;
   recordingUri?: string;

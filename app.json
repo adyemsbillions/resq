@@ -37,9 +37,10 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.READ_CONTACTS",
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.SEND_SMS"
       ],
-      "package": "com.craviifoods.resQ"
+      "package": "com.craviifoods.resq"
     },
     "web": {
       "output": "static",
@@ -47,6 +48,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/withResqBackground",
       [
         "expo-splash-screen",
         {

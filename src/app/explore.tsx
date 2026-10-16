@@ -60,6 +60,8 @@ export default function ContactsScreen() {
     ]);
   };
 
+  const inputStyle = [styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.surfaceSunken }];
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
@@ -67,36 +69,37 @@ export default function ContactsScreen() {
           style={styles.scrollFlex}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
-          <ThemedText type="title">Contacts</ThemedText>
-          <ThemedText themeColor="textSecondary">
-            Everyone below (except Police) receives your SOS alert. Police contacts only get formal reports
-            you send from an incident in History.
-          </ThemedText>
+          <View style={styles.headerBlock}>
+            <ThemedText type="title">Contacts</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Everyone here except Police gets your SOS alert. Police receive formal reports you file from History.
+            </ThemedText>
+          </View>
 
-          <SectionCard title="Add a contact">
+          <SectionCard icon="person-add" title="Add a contact">
             <TextInput
               placeholder="Full name"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
               value={name}
               onChangeText={setName}
-              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+              style={inputStyle}
             />
             <TextInput
               placeholder="Phone number"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
               value={phone}
               onChangeText={setPhone}
               keyboardType="phone-pad"
-              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+              style={inputStyle}
             />
             <TextInput
-              placeholder="Email (optional, required for police reports)"
-              placeholderTextColor={theme.textSecondary}
+              placeholder="Email (optional, for police reports)"
+              placeholderTextColor={theme.textTertiary}
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
               keyboardType="email-address"
-              style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+              style={inputStyle}
             />
             <View style={styles.roleRow}>
               {ROLES.map((r) => {
@@ -110,7 +113,7 @@ export default function ContactsScreen() {
                       {
                         borderColor: active ? 'transparent' : theme.border,
                         backgroundColor: active ? theme.text : 'transparent',
-                        opacity: pressed ? 0.8 : 1,
+                        opacity: pressed ? 0.75 : 1,
                       },
                     ]}>
                     {active ? <Ionicons name="checkmark" size={14} color={theme.background} /> : null}
@@ -121,18 +124,30 @@ export default function ContactsScreen() {
                 );
               })}
             </View>
-            <PrimaryButton label="Add contact" variant="safe" disabled={!canSave} loading={saving} onPress={handleAdd} />
+            <PrimaryButton label="Add contact" variant="safe" icon="checkmark" disabled={!canSave} loading={saving} onPress={handleAdd} />
           </SectionCard>
 
-          <SectionCard title={`Saved (${contacts.length})`}>
-            {contacts.length === 0 ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                No contacts yet. Add your first one above.
-              </ThemedText>
-            ) : (
-              contacts.map((c) => <ContactRow key={c.id} contact={c} onRemove={() => handleRemove(c.id, c.name)} />)
-            )}
-          </SectionCard>
+          {contacts.length === 0 ? (
+            <SectionCard>
+              <View style={styles.empty}>
+                <View style={[styles.emptyIcon, { backgroundColor: theme.surfaceSunken }]}>
+                  <Ionicons name="people-outline" size={24} color={theme.textSecondary} />
+                </View>
+                <ThemedText type="heading">No contacts yet</ThemedText>
+                <ThemedText type="caption" themeColor="textSecondary" style={{ textAlign: 'center' }}>
+                  Add at least one trusted person so RESQ has someone to alert.
+                </ThemedText>
+              </View>
+            </SectionCard>
+          ) : (
+            <SectionCard flush title={`Saved · ${contacts.length}`}>
+              <View style={styles.list}>
+                {contacts.map((c) => (
+                  <ContactRow key={c.id} contact={c} onRemove={() => handleRemove(c.id, c.name)} />
+                ))}
+              </View>
+            </SectionCard>
+          )}
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -142,9 +157,6 @@ export default function ContactsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1, alignItems: 'center' },
-  // See the same field in index.tsx: the ScrollView's outer `style` must be
-  // bounded, or a parent with alignItems:'center' lets it size off its own
-  // unwrapped content and push text past the screen edge instead of wrapping.
   scrollFlex: { flex: 1, width: '100%' },
   scroll: {
     width: '100%',
@@ -152,13 +164,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.four,
-    gap: Spacing.four,
+    gap: Spacing.three,
   },
+  headerBlock: { gap: Spacing.one },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.medium,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.two + 2,
     fontSize: 16,
   },
   roleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
@@ -170,6 +183,15 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.one + 2,
-    overflow: 'hidden',
+  },
+  list: { paddingHorizontal: Spacing.four, paddingBottom: Spacing.two },
+  empty: { alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.three },
+  emptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.one,
   },
 });
