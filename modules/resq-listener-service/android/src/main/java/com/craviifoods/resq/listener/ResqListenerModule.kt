@@ -28,16 +28,29 @@ class ResqListenerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ResqListener")
 
-    Events("onAction")
+    Events("onAction", "onSpeech")
 
     OnStartObserving {
       ResqListenerService.actionListener = { action ->
         sendEvent("onAction", mapOf("action" to action))
       }
+      VoskWakeEngine.listener = { type, text ->
+        sendEvent("onSpeech", mapOf("type" to type, "text" to text))
+      }
     }
 
     OnStopObserving {
       ResqListenerService.actionListener = null
+      VoskWakeEngine.listener = null
+    }
+
+    /** Offline wake-phrase listening (see VoskWakeEngine). [grammar] is a JSON array of words. */
+    AsyncFunction("startOfflineListening") { grammar: String ->
+      VoskWakeEngine.start(context, grammar)
+    }
+
+    AsyncFunction("stopOfflineListening") {
+      VoskWakeEngine.stop()
     }
 
     /**

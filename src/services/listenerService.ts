@@ -14,6 +14,11 @@ import { ensureNotificationPermission } from '@/services/notificationService';
  * "RESQ is listening" notification, which only works while the app is open.
  */
 
+export interface OfflineSpeechEvent {
+  type: 'partial' | 'final' | 'start' | 'end' | 'error';
+  text: string;
+}
+
 export type ListenerStartResult = 'ok' | 'no-microphone-permission' | 'background-start' | 'unsupported';
 
 interface ListenerNativeModule {
@@ -22,9 +27,12 @@ interface ListenerNativeModule {
   isRunning(): Promise<boolean>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   openBatterySettings(): Promise<void>;
+  startOfflineListening(grammar: string): Promise<void>;
+  stopOfflineListening(): Promise<void>;
   startRecording(): Promise<string>;
   stopRecording(): Promise<{ uri: string; durationMs: number } | null>;
   addListener(event: 'onAction', listener: (e: { action: string }) => void): { remove(): void };
+  addListener(event: 'onSpeech', listener: (e: OfflineSpeechEvent) => void): { remove(): void };
 }
 
 const native =
@@ -89,6 +97,23 @@ export const nativeRecorder = native
       start: () => native.startRecording(),
       /** { uri, durationMs }, or null if no usable audio was captured. */
       stop: () => native.stopRecording(),
+    }
+  : null;
+
+/**
+ * Offline wake-phrase recognition (Vosk, inside the native module). Listens
+ * continuously on the phone with no network — replacing Google's recognizer,
+ * which streamed audio to Google non-stop and overheated the phone. Restricted
+ * to `words` (plus "[unk]" for anything else). Null when unsupported.
+ */
+export const offlineRecognizer = native
+  ? {
+      start: (words: string[]) => native.startOfflineListening(JSON.stringify([...words, '[unk]'])),
+      stop: () => native.stopOfflineListening(),
+      addListener: (fn: (e: OfflineSpeechEvent) => void) => {
+        const sub = native.addListener('onSpeech', fn);
+        return () => sub.remove();
+      },
     }
   : null;
 

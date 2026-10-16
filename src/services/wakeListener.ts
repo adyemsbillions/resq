@@ -1,4 +1,7 @@
-import { bestMatch, recognitionHints, type Sensitivity, thresholdFor } from '@/services/phraseMatcher';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
+
+import { offlineRecognizer } from '@/services/listenerService';
+import { bestMatch, recognitionHints, type Sensitivity, thresholdFor, words } from '@/services/phraseMatcher';
 import { normalizePhrase } from '@/services/settingsService';
 
 /**
@@ -11,8 +14,14 @@ import { normalizePhrase } from '@/services/settingsService';
  * running (see services/listenerService.ts). Living at module level, this
  * keeps listening until it is explicitly disabled.
  *
- * Google's recognizer still isn't built for continuous use and some phones
- * throttle it, so the manual SOS button, the notification buttons and the
+ * Two engines:
+ *  - Android: Vosk, offline, inside the native module (offlineRecognizer).
+ *    Continuous, no network, no restarts. Google's recognizer streamed the mic
+ *    to Google non-stop and restarted every few seconds, which overheated the
+ *    test phone to 50 °C.
+ *  - Elsewhere (iOS): the platform recognizer via expo-speech-recognition,
+ *    restarted after every pause, with a watchdog.
+ * Either way the manual SOS button, the notification buttons and the
  * volume-key trigger remain the guaranteed triggers.
  */
 
@@ -67,7 +76,7 @@ try {
   SpeechRecognition = null;
 }
 
-export const isWakeWordSupported = SpeechRecognition !== null;
+export const isWakeWordSupported = offlineRecognizer !== null || SpeechRecognition !== null;
 
 /**
  * Errors the platform recognizers emit constantly during normal operation —
@@ -284,6 +293,62 @@ function subscribeOnce() {
   });
 }
 
+// ─── Offline engine (Android) ────────────────────────────────────────────────
+
+/**
+ * Vosk only knows dictionary words, so an invented word in a phrase has to be
+ * given as the real word it's spoken as. "resq" is heard as "rescue" — which
+ * the fuzzy matcher already treats as the same sound.
+ */
+const SPOKEN_AS: Record<string, string> = { resq: 'rescue', resqs: 'rescue' };
+
+function grammarWords(cfg: WakeListenerConfig): string[] {
+  const set = new Set<string>();
+  for (const phrase of [cfg.sosPhrase, cfg.recordPhrase, cfg.stopPhrase]) {
+    for (const w of words(phrase)) set.add(SPOKEN_AS[w] ?? w);
+  }
+  return [...set];
+}
+
+let offlineUnsubscribe: (() => void) | null = null;
+
+function startOffline() {
+  const engine = offlineRecognizer!;
+  if (!offlineUnsubscribe) {
+    offlineUnsubscribe = engine.addListener((e) => {
+      switch (e.type) {
+        case 'start':
+          setStatus({ isListening: true, error: null });
+          break;
+        case 'end':
+          setStatus({ isListening: false });
+          break;
+        case 'error':
+          setStatus({ error: e.text });
+          break;
+        default:
+          // "[unk]" marks speech outside the phrases' words. Keep it as a word
+          // so the matcher never joins phrase words that weren't adjacent.
+          handleResult([{ transcript: e.text.replace(/\[unk\]/g, ' unk ') }]);
+      }
+    });
+  }
+  void (async () => {
+    // This runs when arming or editing phrases — always from the UI, so the
+    // prompt can show. Without the permission the native mic open just fails.
+    const mic = await requestRecordingPermissionsAsync().catch(() => null);
+    if (!mic?.granted) {
+      setStatus({ error: 'Microphone permission was not granted.' });
+      return;
+    }
+    if (!config.enabled) return;
+    // Also used to swap the grammar when a phrase changes while listening.
+    await engine.start(grammarWords(config));
+  })().catch((err) => {
+    setStatus({ error: `Could not start offline listening: ${String(err)}` });
+  });
+}
+
 /** Handlers survive UI unmounts — set them once, from the engine. */
 export function setWakeListenerHandlers(handlers: {
   onPhrase: (key: PhraseKey) => void;
@@ -294,7 +359,7 @@ export function setWakeListenerHandlers(handlers: {
 }
 
 export function getWakeListenerStatus(): WakeListenerStatus {
-  if (!SpeechRecognition && config.enabled) {
+  if (!isWakeWordSupported && config.enabled) {
     return {
       isListening: false,
       error: 'Wake-phrase detection needs a dev client build — this preview is running under Expo Go.',
@@ -309,8 +374,24 @@ export function getWakeListenerStatus(): WakeListenerStatus {
  * result, and only an enabled flip starts or stops the recognizer.
  */
 export function configureWakeListener(next: WakeListenerConfig) {
-  const wasEnabled = config.enabled;
+  const prev = config;
+  const wasEnabled = prev.enabled;
   config = next;
+
+  if (offlineRecognizer) {
+    const phrasesChanged =
+      prev.sosPhrase !== next.sosPhrase ||
+      prev.recordPhrase !== next.recordPhrase ||
+      prev.stopPhrase !== next.stopPhrase;
+    if (next.enabled && (!wasEnabled || phrasesChanged)) {
+      startOffline();
+    } else if (!next.enabled && wasEnabled) {
+      void offlineRecognizer.stop().catch(() => {});
+      setStatus({ isListening: false });
+    }
+    return;
+  }
+
   if (!SpeechRecognition) return;
 
   if (next.enabled && !wasEnabled) {

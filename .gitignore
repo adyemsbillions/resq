@@ -51,3 +51,6 @@ backend/php/config.php
 
 # native build output of the local Expo modules
 modules/*/android/build/
+
+# offline speech model (~68 MB) — fetch with scripts/fetch-vosk-model.ps1
+modules/resq-listener-service/android/src/main/assets/model-en-us/
