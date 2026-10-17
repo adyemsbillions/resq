@@ -49,6 +49,7 @@
     "plugins": [
       "expo-router",
       "./plugins/withResqBackground",
+      "./plugins/withDisguise",
       [
         "expo-splash-screen",
         {

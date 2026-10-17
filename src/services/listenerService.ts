@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { AppRegistry, Platform } from 'react-native';
 
+import { ensureLocationPermission } from '@/services/locationService';
 import { ensureNotificationPermission } from '@/services/notificationService';
 
 /**
@@ -22,13 +23,16 @@ export interface OfflineSpeechEvent {
 export type ListenerStartResult = 'ok' | 'no-microphone-permission' | 'background-start' | 'unsupported';
 
 interface ListenerNativeModule {
-  start(title: string, body: string): Promise<Exclude<ListenerStartResult, 'unsupported'>>;
+  start(title: string, body: string, discreet: boolean): Promise<Exclude<ListenerStartResult, 'unsupported'>>;
+  setDisguise(enabled: boolean): Promise<void>;
   stop(): Promise<void>;
   isRunning(): Promise<boolean>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   openBatterySettings(): Promise<void>;
   startOfflineListening(grammar: string): Promise<void>;
   stopOfflineListening(): Promise<void>;
+  setMotionTriggers(shake: boolean, crash: boolean): Promise<void>;
+  dismissCrashAlert(): Promise<void>;
   startRecording(): Promise<string>;
   stopRecording(): Promise<{ uri: string; durationMs: number } | null>;
   addListener(event: 'onAction', listener: (e: { action: string }) => void): { remove(): void };
@@ -43,6 +47,11 @@ export const isBackgroundListeningSupported = native != null;
 /** Volume-up press sequences from the service: 5 = record, 6+ = SOS. */
 export const ACTION_VOLUME_RECORD = 'resq-volume-record';
 export const ACTION_VOLUME_SOS = 'resq-volume-sos';
+/** Accelerometer triggers from the service (see MotionTrigger.kt). */
+export const ACTION_SHAKE_SOS = 'resq-shake-sos';
+export const ACTION_CRASH_DETECTED = 'resq-crash-detected';
+/** "I'm OK" tapped on the crash notification. */
+export const ACTION_CRASH_OK = 'resq-crash-ok';
 
 // React Native freezes JS timers once the app is off screen unless a headless
 // task is running — and the wake-phrase listener restarts the recognizer with
@@ -60,7 +69,11 @@ export async function startBackgroundListening(): Promise<ListenerStartResult> {
   const mic = await requestRecordingPermissionsAsync().catch(() => null);
   if (!mic?.granted) return 'no-microphone-permission';
   await ensureNotificationPermission().catch(() => false);
-  return native.start('RESQ is armed', 'Listening for your phrase, even with the screen off.');
+  // Location permission BEFORE starting: the service only registers for
+  // background location if it's already granted, and without that an SOS
+  // triggered with RESQ off screen can't get a fix.
+  await ensureLocationPermission().catch(() => false);
+  return native.start(notificationText.title, notificationText.body, discreet);
 }
 
 export async function stopBackgroundListening(): Promise<void> {
@@ -122,4 +135,41 @@ export function addListenerActionListener(onAction: (action: string) => void): (
   if (!native) return () => {};
   const sub = native.addListener('onAction', (e) => onAction(e.action));
   return () => sub.remove();
+}
+
+/** Shake-to-SOS and crash detection (native, keeps working off screen). No-op where unsupported. */
+export async function setMotionTriggers(shake: boolean, crash: boolean): Promise<void> {
+  await native?.setMotionTriggers(shake, crash).catch(() => {});
+}
+
+export async function dismissCrashAlert(): Promise<void> {
+  await native?.dismissCrashAlert().catch(() => {});
+}
+
+// ─── Service notification text + disguise ────────────────────────────────────
+
+// The permanent notification Android requires while RESQ runs in the
+// background. Set by the UI in the person's language; in disguise mode it's a
+// bland "Calculator" line with no SOS buttons.
+let notificationText = { title: 'RESQ is armed', body: 'Listening for your phrase, even with the screen off.' };
+let discreet = false;
+
+export function setServiceNotificationText(title: string, body: string) {
+  notificationText = { title, body };
+}
+
+/**
+ * Disguise mode on/off: swaps the launcher icon + name to "Calculator" and
+ * makes the service notification plain. If the service is already running,
+ * its notification is replaced straight away.
+ */
+export async function setDisguise(enabled: boolean, discreetTitle: string, discreetBody: string): Promise<void> {
+  if (!native) return;
+  const changed = discreet !== enabled;
+  discreet = enabled;
+  if (enabled) notificationText = { title: discreetTitle, body: discreetBody };
+  await native.setDisguise(enabled).catch((e) => console.warn('[disguise] launcher switch failed', e));
+  if (changed && (await isBackgroundListeningRunning())) {
+    await native.start(notificationText.title, notificationText.body, discreet).catch(() => {});
+  }
 }

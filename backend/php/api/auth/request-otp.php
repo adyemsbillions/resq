@@ -6,7 +6,7 @@
 
 require_once __DIR__ . '/../../db.php';
 require_once __DIR__ . '/../../helpers.php';
-require_once __DIR__ . '/../../ebulksms.php';
+require_once __DIR__ . '/../../sms.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     json_response(['ok' => true]);
@@ -53,7 +53,7 @@ $stmt = $pdo->prepare(
 );
 $stmt->execute([$phone, hash_secret($code), OTP_TTL_MINUTES]);
 
-$sms = ebulksms_send(
+$sms = sms_send(
     [$phone],
     'Your RESQ verification code is ' . $code . '. It expires in ' . OTP_TTL_MINUTES . ' minutes.'
 );

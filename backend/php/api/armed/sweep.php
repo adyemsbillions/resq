@@ -8,10 +8,13 @@
  * notification to the USER'S OWN phone ("RESQ lost contact with your device")
  * and record a tamper event.
  *
- * We deliberately do NOT text the user's emergency contacts here. Per the
- * app's rule, contacts are only ever messaged when the SOS phrase actually
- * fires (api/relay.php). A silent phone is suspicious, not proof of an
- * emergency, so it warns the user, not their whole contact list.
+ * For an armed phone we deliberately do NOT text the user's emergency
+ * contacts: a silent phone is suspicious, not proof of an emergency, so it
+ * warns the user, not their whole contact list.
+ *
+ * The exception is a phone that goes dark DURING an active SOS (active_sos,
+ * see api/sos/session.php): the person already asked for help, so the
+ * contacts are texted with the last known location (second half of this file).
  *
  * How to run it: this has no session token — it is meant to be hit by a
  * scheduled job, so it is guarded by a secret instead. In cPanel > Cron Jobs,
@@ -25,12 +28,18 @@
 require_once __DIR__ . '/../../db.php';
 require_once __DIR__ . '/../../helpers.php';
 require_once __DIR__ . '/../../push.php';
+require_once __DIR__ . '/../../sms.php';
 
 // Minutes of silence from an armed phone before we treat it as "gone dark".
 // Kept generous on purpose: MTN/Airtel dead zones and a phone in a bag drop
 // the network for a few minutes all the time, and a false "we lost your
 // phone" alert every time that happens would train the user to ignore it.
 const RESQ_SILENCE_MINUTES = 12;
+
+// During an ACTIVE SOS the phone checks in every ~2 minutes, and the stakes
+// are different: someone already asked for help. Three missed check-ins is
+// enough to tell their contacts.
+const RESQ_SOS_SILENCE_MINUTES = 7;
 
 $key = $_GET['key'] ?? '';
 if (!hash_equals(APP_SECRET, (string) $key)) {
@@ -85,4 +94,78 @@ foreach ($rows as $row) {
     $alerted += 1;
 }
 
-json_response(['ok' => true, 'checked' => count($rows), 'alerted' => $alerted, 'time' => date('c')]);
+// ── Phones that went dark DURING an active SOS ──────────────────────────────
+// Unlike the armed check above, this one texts the emergency contacts: the
+// person already triggered an SOS, so a phone that then goes silent is the
+// worst case, not a false alarm. Once per dark stretch.
+$stmt = $pdo->prepare(
+    'SELECT s.user_id, s.incident_id, s.recipients_json, s.last_seen_at,
+            s.last_latitude, s.last_longitude, s.last_location_at, u.phone
+     FROM active_sos s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.last_seen_at < (NOW() - INTERVAL ? MINUTE)
+       AND s.dark_alerted_at IS NULL'
+);
+$stmt->execute([RESQ_SOS_SILENCE_MINUTES]);
+$darkRows = $stmt->fetchAll();
+
+$darkAlerted = 0;
+foreach ($darkRows as $row) {
+    $phones = json_decode((string) $row['recipients_json'], true) ?: [];
+    if (!$phones) {
+        continue;
+    }
+
+    $lines = [
+        'RESQ ALERT: the phone of ' . $row['phone'] . ' stopped responding during an active SOS.',
+        'Last contact: ' . $row['last_seen_at'] . '.',
+    ];
+    if ($row['last_latitude'] !== null && $row['last_longitude'] !== null) {
+        $lines[] = 'Last known location (' . $row['last_location_at'] . '): https://maps.google.com/?q='
+            . $row['last_latitude'] . ',' . $row['last_longitude'];
+    } else {
+        $lines[] = 'No location was available.';
+    }
+    $lines[] = 'It may have been switched off. Try to reach them and contact the police.';
+    $message = implode("\n", $lines);
+
+    $result = sms_send($phones, $message);
+
+    $pdo->prepare(
+        'INSERT INTO sos_alerts (user_id, incident_id, message, latitude, longitude, recipients_json, result_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+    )->execute([
+        (int) $row['user_id'],
+        $row['incident_id'],
+        $message,
+        $row['last_latitude'],
+        $row['last_longitude'],
+        json_encode($phones),
+        json_encode($result),
+        $result['ok'] ? 'sent' : 'failed',
+    ]);
+    $pdo->prepare(
+        'INSERT INTO tamper_events (user_id, kind, detail, latitude, longitude, created_at)
+         VALUES (?, ?, ?, ?, ?, NOW())'
+    )->execute([
+        (int) $row['user_id'],
+        'sos_went_dark',
+        'Phone stopped checking in during an active SOS; contacts texted',
+        $row['last_latitude'],
+        $row['last_longitude'],
+    ]);
+    // Mark it even if the SMS failed — retrying every 5 minutes would burn
+    // credit on a provider that's rejecting us; the failure is in sos_alerts.
+    $pdo->prepare('UPDATE active_sos SET dark_alerted_at = NOW() WHERE user_id = ?')
+        ->execute([(int) $row['user_id']]);
+    $darkAlerted += 1;
+}
+
+json_response([
+    'ok' => true,
+    'checked' => count($rows),
+    'alerted' => $alerted,
+    'sos_dark_checked' => count($darkRows),
+    'sos_dark_alerted' => $darkAlerted,
+    'time' => date('c'),
+]);

@@ -24,7 +24,7 @@ export interface Incident {
   id: string;
   kind: IncidentKind;
   createdAt: number;
-  triggeredBy: 'voice' | 'manual' | 'notification' | 'volume';
+  triggeredBy: 'voice' | 'manual' | 'notification' | 'volume' | 'shake' | 'crash';
   location: IncidentLocation | null;
   note?: string;
   recordingUri?: string;
@@ -33,6 +33,8 @@ export interface Incident {
   status: IncidentStatus;
   channel?: AlertChannel;
   error?: string;
+  /** SOS only: when the person confirmed they were safe (with their real PIN). */
+  resolvedAt?: number;
 }
 
 export interface AppSettings {
@@ -56,6 +58,30 @@ export interface AppSettings {
   /** Set once the phone number is verified via SMS code — see authService.ts. */
   authToken?: string;
   phone?: string;
+  /**
+   * Ends an active SOS ("I'm safe"). Without one, ending an SOS only needs a
+   * confirmation tap — which anyone holding the phone could give.
+   * TODO(security phase): move both PINs to SecureStore.
+   */
+  safetyPin?: string;
+  /**
+   * Entered instead of the safety PIN when someone is forcing you to cancel.
+   * The app looks like it cancelled, but the SOS secretly stays active and
+   * your contacts are told the cancel was forced.
+   */
+  duressPin?: string;
+  /** Shake the phone hard (6 jolts in 2 s) to send an SOS. Off by default. */
+  shakeToSos?: boolean;
+  /** Ask "are you OK?" after a violent impact, then SOS if no answer. Off by default. */
+  crashDetection?: boolean;
+  /** App language — see src/i18n. Defaults to English. */
+  language?: 'en' | 'pcm' | 'ha' | 'yo' | 'ig';
+  /**
+   * Disguise mode: the home-screen icon becomes "Calculator", the app opens
+   * to a working calculator, and the safety PIN followed by "=" opens RESQ.
+   * Requires a safety PIN.
+   */
+  disguise?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

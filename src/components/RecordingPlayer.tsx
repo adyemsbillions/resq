@@ -8,6 +8,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useT } from '@/i18n';
 
 /**
  * Plays and exports a saved recording.
@@ -50,6 +51,7 @@ interface Props {
 
 export function RecordingPlayer({ uri, fallbackDurationMs, recordingInProgress }: Props) {
   const theme = useTheme();
+  const t = useT();
   const [sharing, setSharing] = useState(false);
 
   // A cache-directory fallback recording can be cleared by the OS, and an
@@ -81,7 +83,7 @@ export function RecordingPlayer({ uri, fallbackDurationMs, recordingInProgress }
       return;
     }
     if (recordingInProgress) {
-      Alert.alert('Recording in progress', 'Stop the current recording before playing this one back.');
+      Alert.alert(t('player.busyTitle'), t('player.busyBody'));
       return;
     }
     try {
@@ -99,7 +101,7 @@ export function RecordingPlayer({ uri, fallbackDurationMs, recordingInProgress }
     setSharing(true);
     try {
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert('Sharing unavailable', 'This device does not support sharing files.');
+        Alert.alert(t('player.noShareTitle'), t('player.noShareBody'));
         return;
       }
       const { mime, uti } = typeFor(uri);
@@ -110,7 +112,7 @@ export function RecordingPlayer({ uri, fallbackDurationMs, recordingInProgress }
       });
     } catch (error) {
       console.warn('[recording] share failed', error);
-      Alert.alert('Could not share', 'The recording could not be opened for sharing.');
+      Alert.alert(t('player.shareFailTitle'), t('player.shareFailBody'));
     } finally {
       setSharing(false);
     }
@@ -132,7 +134,7 @@ export function RecordingPlayer({ uri, fallbackDurationMs, recordingInProgress }
       <Pressable
         onPress={togglePlayback}
         accessibilityRole="button"
-        accessibilityLabel={status.playing ? 'Pause recording' : 'Play recording'}
+        accessibilityLabel={status.playing ? t('player.pause') : t('player.play')}
         hitSlop={8}
         style={({ pressed }) => [
           styles.play,

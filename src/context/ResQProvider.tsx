@@ -4,6 +4,9 @@ import { listContacts } from '@/services/contactsService';
 import { listIncidents } from '@/services/incidentService';
 import { registerPushToken } from '@/services/pushService';
 import {
+  cancelCrashCountdown,
+  confirmSafe,
+  configureMotionTriggers,
   configureListener,
   getEngineState,
   setArmed,
@@ -12,9 +15,12 @@ import {
   subscribeEngine,
   toggleSilentRecording,
   triggerSOS,
+  type SafeResult,
   type TriggerSource,
 } from '@/services/resqEngine';
 import { getSettings, updateSettings } from '@/services/settingsService';
+import { setDisguise, setServiceNotificationText } from '@/services/listenerService';
+import { translate } from '@/i18n/translate';
 import { AppSettings, DEFAULT_SETTINGS, EmergencyContact, Incident } from '@/types';
 
 interface ResQContextValue {
@@ -25,6 +31,14 @@ interface ResQContextValue {
   isListening: boolean;
   isRecording: boolean;
   listenerError: string | null;
+  /** An SOS is active and waiting for "I'm safe". */
+  sosActive: boolean;
+  /** Ends an active SOS. 'wrong-pin' if the safety PIN didn't match. */
+  confirmSafe: (pin: string) => Promise<SafeResult>;
+  /** Seconds left before a crash-detected SOS, or null. */
+  crashCountdown: number | null;
+  /** "I'm OK" — cancels a crash countdown. */
+  cancelCrashCountdown: () => void;
   refreshContacts: () => Promise<void>;
   refreshIncidents: () => Promise<void>;
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -99,10 +113,37 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     settings.phraseSensitivity,
   ]);
 
+  // The permanent background notification, in the person's language. Declared
+  // before the arming effect so the service starts with the right text.
+  useEffect(() => {
+    if (!ready) return;
+    setServiceNotificationText(
+      translate(settings.language, 'service.title'),
+      translate(settings.language, 'service.body'),
+    );
+  }, [ready, settings.language]);
+
+  // Disguise: launcher icon/name + a plain notification with no SOS buttons.
+  useEffect(() => {
+    if (!ready) return;
+    void setDisguise(
+      !!settings.disguise,
+      translate(settings.language, 'disguise.notifTitle'),
+      translate(settings.language, 'disguise.notifBody'),
+    );
+  }, [ready, settings.disguise, settings.language]);
+
   useEffect(() => {
     if (!ready) return;
     setArmed(settings.wakeListeningEnabled, settings.authToken);
   }, [ready, settings.wakeListeningEnabled, settings.authToken]);
+
+  // Shake-to-SOS and crash detection run natively inside the background
+  // service, so they work with the screen off; the switches are persisted there.
+  useEffect(() => {
+    if (!ready) return;
+    configureMotionTriggers(!!settings.shakeToSos, !!settings.crashDetection);
+  }, [ready, settings.shakeToSos, settings.crashDetection]);
 
   // Hand this device's push token to the backend once the person is signed
   // in, so an admin has somewhere to send notifications. Re-runs if the
@@ -122,6 +163,10 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       isListening: engine.isListening,
       isRecording: engine.isRecording,
       listenerError: engine.listenerError,
+      sosActive: engine.sosActive,
+      confirmSafe,
+      crashCountdown: engine.crashCountdown,
+      cancelCrashCountdown,
       refreshContacts,
       refreshIncidents,
       saveSettings,
@@ -138,6 +183,8 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       engine.isListening,
       engine.isRecording,
       engine.listenerError,
+      engine.sosActive,
+      engine.crashCountdown,
       refreshContacts,
       refreshIncidents,
       saveSettings,

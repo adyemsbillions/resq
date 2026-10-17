@@ -12,7 +12,11 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 
 /**
  * Microphone foreground service that keeps the RESQ process — and with it the
@@ -46,18 +50,45 @@ class ResqListenerService : Service() {
     const val ACTION_VOLUME_RECORD = "resq-volume-record"
     const val ACTION_VOLUME_SOS = "resq-volume-sos"
 
+    // Accelerometer triggers (see MotionTrigger).
+    const val ACTION_SHAKE_SOS = "resq-shake-sos"
+    const val ACTION_CRASH_DETECTED = "resq-crash-detected"
+    /** "I'm OK" on the crash notification — cancels the countdown. */
+    const val ACTION_CRASH_OK = "resq-crash-ok"
+
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
+    /** Disguise mode: plain notification, no SOS buttons, nothing that says RESQ. */
+    const val EXTRA_DISCREET = "discreet"
 
     const val CHANNEL_ID = "resq-armed-service"
     const val NOTIFICATION_ID = 4711
+    const val CRASH_CHANNEL_ID = "resq-crash-alert"
+    const val CRASH_NOTIFICATION_ID = 4713
 
     private const val PREFS = "resq-listener"
     private const val PREF_ARMED = "armed"
+    private const val PREF_SHAKE = "shake"
+    private const val PREF_CRASH = "crash"
 
     @Volatile
     var isRunning = false
       private set
+
+    /** The running service, so settings changes apply without a restart. */
+    @Volatile
+    private var instance: ResqListenerService? = null
+
+    /** Saves the shake / crash switches and applies them to the running service. */
+    fun setMotionTriggers(context: Context, shake: Boolean, crash: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putBoolean(PREF_SHAKE, shake).putBoolean(PREF_CRASH, crash).apply()
+      instance?.applyMotionPrefs()
+    }
+
+    fun dismissCrashAlert(context: Context) {
+      NotificationManagerCompat.from(context).cancel(CRASH_NOTIFICATION_ID)
+    }
 
     /** Set by the Expo module while JS is observing. */
     @Volatile
@@ -94,6 +125,56 @@ class ResqListenerService : Service() {
 
   private var wakeLock: PowerManager.WakeLock? = null
   private var volumeTrigger: VolumeKeyTrigger? = null
+  private var motionTrigger: MotionTrigger? = null
+
+  private fun applyMotionPrefs() {
+    val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val trigger = motionTrigger ?: MotionTrigger(this) { action -> onMotion(action) }.also { motionTrigger = it }
+    trigger.configure(prefs.getBoolean(PREF_SHAKE, false), prefs.getBoolean(PREF_CRASH, false))
+  }
+
+  private fun onMotion(action: String) {
+    if (action == ACTION_CRASH_DETECTED) postCrashAlert()
+    dispatch(action)
+  }
+
+  /**
+   * Loud, heads-up "Are you OK?" — posted natively the instant a crash is
+   * suspected, before JS even hears about it. JS runs the countdown and sends
+   * the SOS if nobody taps "I'm OK".
+   */
+  private fun postCrashAlert() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val manager = getSystemService(NotificationManager::class.java)
+      if (manager.getNotificationChannel(CRASH_CHANNEL_ID) == null) {
+        manager.createNotificationChannel(
+          NotificationChannel(CRASH_CHANNEL_ID, "Crash alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Asks if you're OK after a possible crash, before sending an SOS."
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 600, 300, 600, 300, 600)
+          },
+        )
+      }
+    }
+    val builder = NotificationCompat.Builder(this, CRASH_CHANNEL_ID)
+      .setSmallIcon(android.R.drawable.ic_dialog_alert)
+      .setContentTitle("Are you OK?")
+      .setContentText("A possible crash was detected. An SOS will be sent in 30 seconds.")
+      .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setCategory(NotificationCompat.CATEGORY_ALARM)
+      .setAutoCancel(true)
+      .addAction(0, "I'm OK — cancel", actionIntent(ACTION_CRASH_OK, 3))
+    launchIntent(this)?.let {
+      builder.setContentIntent(it)
+      // Lights the screen up over the lock screen where the OS allows it.
+      builder.setFullScreenIntent(it, true)
+    }
+    try {
+      NotificationManagerCompat.from(this).notify(CRASH_NOTIFICATION_ID, builder.build())
+    } catch (_: SecurityException) {
+      // Notification permission off — JS's countdown still runs.
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -103,7 +184,8 @@ class ResqListenerService : Service() {
         shutdown()
         return START_NOT_STICKY
       }
-      ACTION_SOS, ACTION_RECORD -> {
+      ACTION_SOS, ACTION_RECORD, ACTION_CRASH_OK -> {
+        if (intent.action == ACTION_CRASH_OK) dismissCrashAlert(this)
         dispatch(intent.action!!)
         // A tap on a stale notification can start us without the foreground
         // part; don't linger in that state.
@@ -114,11 +196,19 @@ class ResqListenerService : Service() {
 
     val title = intent?.getStringExtra(EXTRA_TITLE) ?: "RESQ is armed"
     val body = intent?.getStringExtra(EXTRA_BODY) ?: "Listening for your phrase."
-    val notification = buildNotification(title, body)
+    val discreet = intent?.getBooleanExtra(EXTRA_DISCREET, false) ?: false
+    val notification = buildNotification(title, body, discreet)
 
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        // Location type too, when location permission is granted: without it
+        // Android refuses location to a backgrounded app, so an SOS triggered
+        // by voice or the volume keys went out with no location at all.
+        // Android 14+ throws if a declared type's permission is missing, so
+        // only add it when granted.
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (hasLocationPermission()) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        startForeground(NOTIFICATION_ID, notification, types)
       } else {
         startForeground(NOTIFICATION_ID, notification)
       }
@@ -133,6 +223,8 @@ class ResqListenerService : Service() {
     if (volumeTrigger == null) {
       volumeTrigger = VolumeKeyTrigger(this) { action -> dispatch(action) }.also { it.start() }
     }
+    instance = this
+    applyMotionPrefs()
     isRunning = true
     setArmedFlag(this, true)
     return START_NOT_STICKY
@@ -141,6 +233,9 @@ class ResqListenerService : Service() {
   override fun onDestroy() {
     volumeTrigger?.stop()
     volumeTrigger = null
+    motionTrigger?.stop()
+    motionTrigger = null
+    if (instance === this) instance = null
     releaseWakeLock()
     isRunning = false
     super.onDestroy()
@@ -150,6 +245,9 @@ class ResqListenerService : Service() {
     setArmedFlag(this, false)
     volumeTrigger?.stop()
     volumeTrigger = null
+    motionTrigger?.stop()
+    motionTrigger = null
+    if (instance === this) instance = null
     releaseWakeLock()
     isRunning = false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -161,6 +259,12 @@ class ResqListenerService : Service() {
     stopSelf()
   }
 
+  private fun hasLocationPermission(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+      PackageManager.PERMISSION_GRANTED ||
+      ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+      PackageManager.PERMISSION_GRANTED
+
   private fun dispatch(action: String) {
     val listener = actionListener
     if (listener != null) {
@@ -171,10 +275,10 @@ class ResqListenerService : Service() {
     }
   }
 
-  private fun buildNotification(title: String, body: String): Notification {
+  private fun buildNotification(title: String, body: String, discreet: Boolean): Notification {
     ensureChannel(this)
     val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-      .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+      .setSmallIcon(if (discreet) android.R.drawable.ic_menu_info_details else android.R.drawable.ic_btn_speak_now)
       .setContentTitle(title)
       .setContentText(body)
       .setOngoing(true)
@@ -182,8 +286,11 @@ class ResqListenerService : Service() {
       .setCategory(NotificationCompat.CATEGORY_SERVICE)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-      .addAction(0, "Send SOS now", actionIntent(ACTION_SOS, 1))
-      .addAction(0, "Start recording", actionIntent(ACTION_RECORD, 2))
+    if (!discreet) {
+      builder
+        .addAction(0, "Send SOS now", actionIntent(ACTION_SOS, 1))
+        .addAction(0, "Start recording", actionIntent(ACTION_RECORD, 2))
+    }
     launchIntent(this)?.let { builder.setContentIntent(it) }
     return builder.build()
   }

@@ -4,15 +4,21 @@
        Android app to keep the mic open while backgrounded / screen off. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Location from the background (a voice- or volume-triggered SOS) is only
+       allowed to a foreground service that also declares the location type. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Lets the crash "Are you OK?" alert light the screen; Android 14+ may
+       limit this to a heads-up notification, which still works. -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
   <application>
     <service
       android:name="com.craviifoods.resq.listener.ResqListenerService"
       android:exported="false"
-      android:foregroundServiceType="microphone" />
+      android:foregroundServiceType="microphone|location" />
 
     <receiver
       android:name="com.craviifoods.resq.listener.ResqBootReceiver"

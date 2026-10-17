@@ -1,11 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, AppState } from 'react-native';
 
-import { SectionCard } from '@/components/SectionCard';
-import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Group, ListRow } from '@/components/ui/ListRow';
 import { useTheme } from '@/hooks/use-theme';
+import { useT, type MessageKey } from '@/i18n';
 import {
   getPermissionStates,
   openAppSettings,
@@ -15,30 +14,21 @@ import {
   requestPermission,
 } from '@/services/permissionsService';
 
-interface ItemDef {
-  key: PermKey;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  why: string;
-}
-
-const ITEMS: ItemDef[] = [
-  { key: 'location', icon: 'navigate', label: 'Location', why: 'Shared with your contacts in an SOS.' },
-  { key: 'notifications', icon: 'notifications', label: 'Notifications', why: 'Tells you an alert sent, and warns you of tampering.' },
-  { key: 'microphone', icon: 'mic', label: 'Microphone', why: 'Hears your phrase, and records audio during an incident.' },
-  { key: 'sms', icon: 'chatbubble-ellipses', label: 'Emergency SMS', why: 'Sends your SOS from your own phone — works with no internet.' },
-  { key: 'battery', icon: 'battery-charging', label: 'Battery: unrestricted', why: 'Stops your phone from shutting RESQ down in the background.' },
+const ITEMS: { key: PermKey; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'location', icon: 'navigate' },
+  { key: 'microphone', icon: 'mic' },
+  { key: 'sms', icon: 'chatbubble-ellipses' },
+  { key: 'notifications', icon: 'notifications' },
+  { key: 'battery', icon: 'battery-charging' },
 ];
 
-const PENDING: PermStates = {
-  location: 'undetermined',
-  notifications: 'undetermined',
-  microphone: 'undetermined',
-  sms: 'undetermined',
-  battery: 'undetermined',
-};
-
+/**
+ * Live status of everything RESQ needs, with one tap to fix each. Re-reads
+ * when the person comes back from the system settings screen.
+ */
 export function PermissionCenter() {
+  const theme = useTheme();
+  const t = useT();
   const [states, setStates] = useState<PermStates | null>(null);
   const [busyKey, setBusyKey] = useState<PermKey | null>(null);
 
@@ -48,133 +38,68 @@ export function PermissionCenter() {
 
   useEffect(() => {
     void refresh();
-    // Re-read when the user comes back from the system settings screen.
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') void refresh();
     });
     return () => sub.remove();
   }, [refresh]);
 
-  const handlePress = async (item: ItemDef, state: PermState) => {
+  const fix = async (key: PermKey, state: PermState) => {
     if (state === 'denied') {
       openAppSettings();
       return;
     }
-    setBusyKey(item.key);
+    setBusyKey(key);
     try {
-      const next = await requestPermission(item.key);
-      setStates((prev) => (prev ? { ...prev, [item.key]: next } : prev));
-      // If the OS silently declined (still not granted and can't ask), nudge to settings.
+      const next = await requestPermission(key);
+      setStates((prev) => (prev ? { ...prev, [key]: next } : prev));
       if (next === 'denied') openAppSettings();
     } finally {
       setBusyKey(null);
     }
   };
 
-  const current = states ?? PENDING;
-  const outstanding = ITEMS.filter((i) => current[i.key] !== 'granted' && current[i.key] !== 'unsupported').length;
+  const outstanding = states
+    ? ITEMS.filter((i) => states[i.key] !== 'granted' && states[i.key] !== 'unsupported').length
+    : 0;
 
   return (
-    <SectionCard
-      flush
-      icon="shield-checkmark"
-      title="Safety setup"
-      subtitle={
+    <Group
+      label={t('perm.title')}
+      footer={
         states == null
-          ? 'Checking what RESQ can access…'
+          ? t('perm.checking')
           : outstanding === 0
-            ? 'Everything RESQ needs is enabled.'
-            : `${outstanding} ${outstanding === 1 ? 'item needs' : 'items need'} your attention.`
+            ? t('perm.allGood')
+            : t('perm.outstanding', { count: outstanding })
       }>
-      <View style={styles.list}>
-        {ITEMS.map((item, i) => (
-          <Row
+      {ITEMS.map((item) => {
+        const state = states?.[item.key] ?? 'undetermined';
+        const tone = state === 'granted' ? 'safe' : state === 'denied' ? 'danger' : state === 'unsupported' ? 'neutral' : 'warning';
+        const value =
+          busyKey === item.key
+            ? undefined
+            : state === 'granted'
+              ? t('perm.on')
+              : state === 'unsupported'
+                ? t('perm.na')
+                : state === 'denied'
+                  ? t('perm.fix')
+                  : t('perm.enable');
+        return (
+          <ListRow
             key={item.key}
-            item={item}
-            state={current[item.key]}
-            busy={busyKey === item.key}
-            last={i === ITEMS.length - 1}
-            onPress={() => handlePress(item, current[item.key])}
-          />
-        ))}
-      </View>
-    </SectionCard>
+            icon={item.icon}
+            tone={tone}
+            title={t(`perm.${item.key}` as MessageKey)}
+            subtitle={t(`perm.${item.key}Why` as MessageKey)}
+            value={value}
+            disabled={state === 'unsupported'}
+            onPress={state === 'granted' || state === 'unsupported' ? undefined : () => fix(item.key, state)}>
+            {busyKey === item.key ? <ActivityIndicator color={theme.textSecondary} /> : null}
+          </ListRow>
+        );
+      })}
+    </Group>
   );
 }
-
-function Row({
-  item,
-  state,
-  busy,
-  last,
-  onPress,
-}: {
-  item: ItemDef;
-  state: PermState;
-  busy: boolean;
-  last: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-
-  const tone =
-    state === 'granted' ? theme.safe : state === 'denied' ? theme.danger : state === 'unsupported' ? theme.textTertiary : theme.warning;
-  const toneSoft =
-    state === 'granted' ? theme.safeSoft : state === 'denied' ? theme.dangerSoft : state === 'unsupported' ? theme.surfaceSunken : theme.warningSoft;
-
-  return (
-    <View style={[styles.row, { borderColor: theme.hairline }, last && styles.rowLast]}>
-      <View style={[styles.iconChip, { backgroundColor: toneSoft }]}>
-        <Ionicons name={item.icon} size={18} color={tone} />
-      </View>
-      <View style={styles.info}>
-        <ThemedText type="smallBold">{item.label}</ThemedText>
-        <ThemedText type="caption" themeColor="textSecondary">
-          {item.why}
-        </ThemedText>
-      </View>
-      {busy ? (
-        <ActivityIndicator color={theme.textSecondary} />
-      ) : state === 'granted' ? (
-        <Ionicons name="checkmark-circle" size={22} color={theme.safe} />
-      ) : state === 'unsupported' ? (
-        <ThemedText type="caption" themeColor="textTertiary">
-          N/A
-        </ThemedText>
-      ) : (
-        <Pressable
-          onPress={onPress}
-          style={({ pressed }) => [styles.action, { backgroundColor: toneSoft, opacity: pressed ? 0.7 : 1 }]}>
-          <ThemedText type="caption" style={{ color: tone, fontWeight: '700' }}>
-            {state === 'denied' ? 'Fix' : 'Enable'}
-          </ThemedText>
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  list: { paddingHorizontal: Spacing.four, paddingBottom: Spacing.two },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingVertical: Spacing.three,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  rowLast: { borderBottomWidth: 0 },
-  iconChip: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.medium,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  info: { flex: 1, minWidth: 0, gap: 2 },
-  action: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one + 2,
-    borderRadius: Radius.pill,
-  },
-});

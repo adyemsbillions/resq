@@ -19,6 +19,14 @@ define('DB_PASS', 'CHANGE_ME');           // <-- the MySQL password for truszed1
 define('EBULKSMS_USERNAME', 'CHANGE_ME'); // <-- your eBulkSMS login username (not your display name)
 define('EBULKSMS_APIKEY', 'CHANGE_ME');   // <-- your eBulkSMS API key
 define('EBULKSMS_SENDER', 'RESQ');        // <-- max 11 characters; must be an approved sender ID on your account
+
+// Which SMS provider sends OTPs and SOS fallbacks: 'termii' or 'ebulksms'.
+// If it fails and the other one is configured too, that one is tried next.
+define('SMS_PROVIDER', 'ebulksms');      // switch to 'termii' once that account is set up
+define('TERMII_API_KEY', 'CHANGE_ME');   // <-- Termii dashboard > API settings
+define('TERMII_SENDER_ID', 'RESQ');      // <-- an APPROVED sender ID on your Termii account (3-11 chars)
+define('TERMII_BASE_URL', 'https://v3.api.termii.com'); // <-- use the base URL shown in your Termii dashboard
+define('TERMII_CHANNEL', 'dnd');         // 'dnd' reaches DND numbers 24/7; ask Termii support to enable it
 define('DEFAULT_COUNTRY_CODE', '234');    // used to expand a leading "0" on a phone number, e.g. 0801... -> 234801...
 
 // --- One-time passcodes ---------------------------------------------------

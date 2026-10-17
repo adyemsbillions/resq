@@ -14,6 +14,7 @@ import { isWakeWordSupported } from '@/services/wakeListener';
 import { ensureNotificationPermission } from '@/services/notificationService';
 import { ensureSendSmsPermission, isDirectSmsSupported } from '@/services/directSmsService';
 import { useResQ } from '@/context/ResQProvider';
+import { LANGUAGES, useT } from '@/i18n';
 
 // Same lazy-load-and-tolerate-failure approach as services/wakeListener.ts —
 // see the comment there for why this can't be a plain static import.
@@ -36,53 +37,21 @@ interface StepDef {
   key: StepKey;
   icon: keyof typeof Ionicons.glyphMap;
   accent: 'safe' | 'danger';
-  title: string;
-  subtitle: string;
-  cta: string;
 }
 
+// Text for each step lives in the translation files: onb.<key>.title / .body / .cta
 const STEPS: StepDef[] = [
-  {
-    key: 'welcome',
-    icon: 'shield-checkmark',
-    accent: 'safe',
-    title: 'Stay Protected,\nAlways',
-    subtitle:
-      'RESQ listens for your wake phrase and can silently alert your emergency contacts with your location — hands-free, without touching your phone.',
-    cta: 'Continue',
-  },
-  {
-    key: 'permissions',
-    icon: 'key',
-    accent: 'safe',
-    title: 'Grant\nPermissions',
-    subtitle: 'Location, microphone, speech recognition and notifications are all required for RESQ to work.',
-    cta: 'Continue',
-  },
-  {
-    key: 'contacts',
-    icon: 'people',
-    accent: 'danger',
-    title: 'Add Your\nCircle',
-    subtitle:
-      'Add at least one primary contact so an SOS has somewhere to go — do this now from the Contacts tab, or after setup. Add a police contact too if you want to file formal reports from RESQ.',
-    cta: 'Continue',
-  },
-  {
-    key: 'limits',
-    icon: 'information-circle',
-    accent: 'safe',
-    title: 'Know the\nLimits',
-    subtitle:
-      'Your alerts are sent for you. RESQ passes them to its own server, which texts every contact automatically — you never have to open your message app or tap send. Voice detection only runs while RESQ is open on screen, so use the notification’s action button, or the hold-to-send button on Home, any other time.',
-    cta: 'Get Started',
-  },
+  { key: 'welcome', icon: 'shield-checkmark', accent: 'safe' },
+  { key: 'permissions', icon: 'key', accent: 'safe' },
+  { key: 'contacts', icon: 'people', accent: 'danger' },
+  { key: 'limits', icon: 'information-circle', accent: 'safe' },
 ];
 
 export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone: () => void }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
-  const { saveSettings } = useResQ();
+  const t = useT();
+  const { settings, saveSettings } = useResQ();
   const [step, setStep] = useState(0);
   const [granting, setGranting] = useState(false);
   const [grants, setGrants] = useState<Grants>({ location: false, mic: false, speech: false, notifications: false, sms: false });
@@ -139,7 +108,7 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
             {!isLast ? (
               <Pressable onPress={finish} hitSlop={12} style={styles.topBarBtn}>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Skip
+                  {t('onb.skip')}
                 </ThemedText>
               </Pressable>
             ) : (
@@ -157,32 +126,54 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
             </View>
 
             <ThemedText type="title" style={styles.title} numberOfLines={2}>
-              {current.title}
+              {t(`onb.${current.key}.title`)}
             </ThemedText>
             <ThemedText themeColor="textSecondary" style={styles.subtitle}>
-              {current.subtitle}
+              {t(`onb.${current.key}.body`)}
             </ThemedText>
+
+            {/* Language first — before anyone has to read the rest. */}
+            {current.key === 'welcome' ? (
+              <View style={styles.langRow}>
+                {LANGUAGES.map((l) => {
+                  const active = (settings.language ?? 'en') === l.code;
+                  return (
+                    <Pressable
+                      key={l.code}
+                      onPress={() => saveSettings({ language: l.code })}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        styles.langChip,
+                        { borderColor: active ? theme.safe : theme.border, backgroundColor: active ? theme.safeSoft : 'transparent' },
+                      ]}>
+                      <ThemedText type="smallBold" style={{ color: active ? theme.safe : theme.text }}>
+                        {l.native}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
 
             {current.key === 'permissions' ? (
               <View style={styles.permissionsBlock}>
                 <PrimaryButton
-                  label={granting ? 'Requesting…' : 'Grant all permissions'}
+                  label={granting ? t('onb.requesting') : t('onb.grantAll')}
                   variant="outline"
                   loading={granting}
                   onPress={requestAll}
                 />
                 <View style={styles.grantList}>
-                  <GrantLine ok={grants.location} label="Location" />
-                  <GrantLine ok={grants.mic} label="Microphone" />
-                  <GrantLine ok={grants.speech} label="Speech recognition" />
-                  <GrantLine ok={grants.notifications} label="Notifications" />
-                  {isDirectSmsSupported ? <GrantLine ok={grants.sms} label="Send emergency SMS from your phone" /> : null}
+                  <GrantLine ok={grants.location} label={t('perm.location')} />
+                  <GrantLine ok={grants.mic} label={t('perm.microphone')} />
+                  <GrantLine ok={grants.speech} label={t('onb.speech')} />
+                  <GrantLine ok={grants.notifications} label={t('perm.notifications')} />
+                  {isDirectSmsSupported ? <GrantLine ok={grants.sms} label={t('perm.sms')} /> : null}
                 </View>
                 {!isWakeWordSupported ? (
                   <ThemedText type="small" themeColor="textSecondary" style={styles.note}>
-                    Speech recognition is greyed out because this is running in Expo Go — build a dev
-                    client (see the README) to turn on wake-phrase detection. Everything else works fine
-                    in Expo Go.
+                    {t('onb.expoGo')}
                   </ThemedText>
                 ) : null}
               </View>
@@ -205,7 +196,7 @@ export function OnboardingSheet({ visible, onDone }: { visible: boolean; onDone:
               ))}
             </View>
             <PrimaryButton
-              label={current.cta}
+              label={t(`onb.${current.key}.cta`)}
               variant="safe"
               icon="arrow-forward"
               onPress={handleNext}
@@ -272,6 +263,8 @@ function GrantLine({ ok, label }: { ok: boolean; label: string }) {
 }
 
 const styles = StyleSheet.create({
+  langRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Spacing.two, marginTop: Spacing.three },
+  langChip: { borderWidth: 1.5, borderRadius: Radius.pill, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   flex: { flex: 1 },
   topBar: {
     flexDirection: 'row',

@@ -1,6 +1,7 @@
 package com.craviifoods.resq.listener
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -44,6 +45,38 @@ class ResqListenerModule : Module() {
       VoskWakeEngine.listener = null
     }
 
+    /**
+     * Disguise mode: swaps the launcher entry between RESQ and "Calculator"
+     * (activity aliases added by plugins/withDisguise.js). The launcher can
+     * take a few seconds to show the change.
+     */
+    AsyncFunction("setDisguise") { enabled: Boolean ->
+      val pm = context.packageManager
+      val pkg = context.packageName
+      val (on, off) = if (enabled) "LauncherCalculator" to "LauncherDefault" else "LauncherDefault" to "LauncherCalculator"
+      // Enable the new entry before disabling the old one, so there's never a
+      // moment with no launcher icon at all.
+      pm.setComponentEnabledSetting(
+        ComponentName(pkg, "$pkg.$on"),
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        PackageManager.DONT_KILL_APP,
+      )
+      pm.setComponentEnabledSetting(
+        ComponentName(pkg, "$pkg.$off"),
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP,
+      )
+    }
+
+    /** Shake-to-SOS and crash detection switches (see MotionTrigger). Persisted. */
+    AsyncFunction("setMotionTriggers") { shake: Boolean, crash: Boolean ->
+      ResqListenerService.setMotionTriggers(context, shake, crash)
+    }
+
+    AsyncFunction("dismissCrashAlert") {
+      ResqListenerService.dismissCrashAlert(context)
+    }
+
     /** Offline wake-phrase listening (see VoskWakeEngine). [grammar] is a JSON array of words. */
     AsyncFunction("startOfflineListening") { grammar: String ->
       VoskWakeEngine.start(context, grammar)
@@ -58,7 +91,7 @@ class ResqListenerModule : Module() {
      * (Android rejects a microphone FGS without RECORD_AUDIO) or "background-start"
      * (the app wasn't in the foreground — call again when it is).
      */
-    AsyncFunction("start") { title: String, body: String ->
+    AsyncFunction("start") { title: String, body: String, discreet: Boolean ->
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
         PackageManager.PERMISSION_GRANTED
       ) {
@@ -68,6 +101,7 @@ class ResqListenerModule : Module() {
         .setAction(ResqListenerService.ACTION_START)
         .putExtra(ResqListenerService.EXTRA_TITLE, title)
         .putExtra(ResqListenerService.EXTRA_BODY, body)
+        .putExtra(ResqListenerService.EXTRA_DISCREET, discreet)
       // Plain startService, not startForegroundService: it is only legal while
       // RESQ is in the foreground (which a mic FGS needs anyway), and it avoids
       // the "did not call startForeground in time" crash if startForeground fails.

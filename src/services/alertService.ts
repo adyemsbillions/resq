@@ -19,11 +19,17 @@ const RETRY_DELAY_MS = 1200;
 export function buildAlertMessage(location: IncidentLocation | null, note?: string): string {
   const lines = ['RESQ SOS — this is an automated emergency alert.'];
   if (note) lines.push(note);
-  lines.push(
-    location
-      ? `Last known location: ${locationMapsUrl(location)}`
-      : 'Location was not available at the time of the alert.',
-  );
+  if (location) {
+    // captureLocation() may fall back to an earlier fix — say how old it is.
+    const ageMin = Math.round((Date.now() - location.capturedAt) / 60000);
+    const when =
+      ageMin < 2
+        ? 'now'
+        : `${new Date(location.capturedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, ${ageMin} min ago`;
+    lines.push(`Location (${when}): ${locationMapsUrl(location)}`);
+  } else {
+    lines.push('Location was not available yet — an update will follow as soon as it is.');
+  }
   lines.push('If you cannot reach this person, please call them or notify the authorities.');
   return lines.join('\n');
 }
@@ -148,6 +154,9 @@ export async function sendSilentAlert(params: {
   //    rides the cellular network, and it arrives from a number the contact
   //    recognises. Android-only; iOS/Expo Go skip straight to the relay.
   let devicePartial = false;
+  // Contacts the phone couldn't reach (e.g. it ran out of airtime partway) —
+  // the only ones the server needs to text.
+  let serverRecipients = recipients;
   if (isDirectSmsSupported && phones.length > 0) {
     const granted = await ensureSendSmsPermission();
     if (granted) {
@@ -156,6 +165,10 @@ export async function sendSilentAlert(params: {
         return { channel: 'device-sms', status: 'sent' };
       }
       devicePartial = res.status === 'partial';
+      if (devicePartial) {
+        const failed = new Set(res.failed);
+        serverRecipients = recipients.filter((c) => failed.has(c.phone));
+      }
     }
   }
 
@@ -170,7 +183,7 @@ export async function sendSilentAlert(params: {
         incidentId,
         message,
         location,
-        contacts: recipients.map((c) => ({ name: c.name, phone: c.phone, email: c.email })),
+        contacts: serverRecipients.map((c) => ({ name: c.name, phone: c.phone, email: c.email })),
         sentAt: Date.now(),
       },
       authToken,

@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { Platform, useColorScheme, type ColorValue } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import { useT } from '@/i18n';
 
 // Filled icon when the tab is focused, outline otherwise — the standard
 // native pattern that was missing here (every tab used the same filled
@@ -20,6 +21,7 @@ function TabIcon({ name, color, focused }: { name: keyof typeof ICONS; color: Co
 
 export default function AppTabs() {
   const scheme = useColorScheme();
+  const t = useT();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
 
   return (
@@ -45,28 +47,28 @@ export default function AppTabs() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t('tab.home'),
           tabBarIcon: ({ color, focused }) => <TabIcon name="index" color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
-          title: 'Contacts',
+          title: t('tab.contacts'),
           tabBarIcon: ({ color, focused }) => <TabIcon name="explore" color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="history"
         options={{
-          title: 'Activity',
+          title: t('tab.activity'),
           tabBarIcon: ({ color, focused }) => <TabIcon name="history" color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Setup',
+          title: t('tab.settings'),
           tabBarIcon: ({ color, focused }) => <TabIcon name="settings" color={color} focused={focused} />,
         }}
       />

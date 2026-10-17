@@ -1,38 +1,40 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { LoginSheet } from '@/components/LoginSheet';
 import { OnboardingSheet } from '@/components/OnboardingSheet';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { SectionCard } from '@/components/SectionCard';
+import { SafeConfirmSheet } from '@/components/SafeConfirmSheet';
 import { StatusRing } from '@/components/StatusRing';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
+import { Screen } from '@/components/ui/Screen';
+import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
+import { useT } from '@/i18n';
+import { promptToEnableLocation } from '@/services/locationService';
 
 export default function HomeScreen() {
   const theme = useTheme();
+  const t = useT();
   const {
     ready,
     settings,
     contacts,
-    incidents,
     isListening,
     isRecording,
     listenerError,
     saveSettings,
     triggerSOS,
     toggleSilentRecording,
+    sosActive,
   } = useResQ();
   const [sending, setSending] = useState(false);
+  const [safeSheet, setSafeSheet] = useState(false);
 
   const armed = settings.wakeListeningEnabled;
-  const lastIncident = incidents[0];
-  const statusTone = armed ? theme.safe : theme.textSecondary;
 
   const handleTrigger = async () => {
     setSending(true);
@@ -45,230 +47,231 @@ export default function HomeScreen() {
 
   const toggleArmed = async (value: boolean) => {
     if (value && contacts.length === 0) {
-      Alert.alert(
-        'Add a contact first',
-        'RESQ needs at least one emergency contact before it can arm wake-phrase listening.',
-      );
+      Alert.alert(t('home.needContactTitle'), t('home.needContactBody'));
       return;
     }
+    // An SOS without a location is far less useful — if location services are
+    // off, offer Android's one-tap "turn on location" dialog while arming.
+    if (value) await promptToEnableLocation();
     await saveSettings({ wakeListeningEnabled: value });
   };
 
+  const triggers: { icon: keyof typeof Ionicons.glyphMap; label: string; on: boolean }[] = [
+    { icon: 'mic', label: t('home.trigger.voice'), on: armed },
+    { icon: 'volume-high', label: t('home.trigger.buttons'), on: armed },
+    { icon: 'phone-portrait', label: t('home.trigger.shake'), on: armed && !!settings.shakeToSos },
+    { icon: 'car', label: t('home.trigger.crash'), on: armed && !!settings.crashDetection },
+  ];
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView
-          style={styles.scrollFlex}
-          contentContainerStyle={styles.scroll}
-          showsVerticalScrollIndicator={false}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.brandRow}>
-              <View style={[styles.brandMark, { backgroundColor: theme.danger }]}>
-                <Ionicons name="shield-half" size={18} color="#FFFFFF" />
-              </View>
-              <ThemedText type="heading" style={styles.brandText}>
-                RESQ
-              </ThemedText>
-            </View>
-            <ThemedText type="label" themeColor="textTertiary">
-              {armed ? 'Protected' : 'Standby'}
+    <Screen
+      overlay={
+        <>
+          <SafeConfirmSheet visible={safeSheet} onClose={() => setSafeSheet(false)} />
+          <LoginSheet visible={ready && !settings.authToken} />
+          <OnboardingSheet visible={ready && !!settings.authToken && !settings.onboardingComplete} onDone={() => {}} />
+        </>
+      }>
+      {/* Brand */}
+      <View style={styles.brandRow}>
+        <View style={[styles.brandMark, { backgroundColor: theme.danger }]}>
+          <Ionicons name="shield-half" size={18} color="#FFFFFF" />
+        </View>
+        <ThemedText type="heading" style={styles.brandText}>
+          RESQ
+        </ThemedText>
+      </View>
+
+      {/* Active SOS — stays until the person confirms they're safe */}
+      {sosActive ? (
+        <View style={[styles.sosCard, { backgroundColor: theme.dangerSoft, borderColor: theme.danger }]}>
+          <View style={styles.rowCenter}>
+            <View style={[styles.pulseDot, { backgroundColor: theme.danger }]} />
+            <ThemedText type="heading" style={{ color: theme.danger, flex: 1 }}>
+              {t('home.sosActive')}
             </ThemedText>
           </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            {t('home.sosActiveBody')}
+          </ThemedText>
+          <PrimaryButton label={t('home.imSafe')} variant="safe" icon="shield-checkmark" onPress={() => setSafeSheet(true)} />
+        </View>
+      ) : null}
 
-          {/* Arm control */}
-          <Pressable
-            onPress={() => toggleArmed(!armed)}
-            style={[
-              styles.armCard,
-              Shadows.card,
-              {
-                backgroundColor: theme.surface,
-                borderColor: armed ? theme.safe : theme.border,
-              },
-            ]}>
-            <View style={[styles.armDotWrap, { backgroundColor: armed ? theme.safeSoft : theme.surfaceSunken }]}>
-              <View style={[styles.armDot, { backgroundColor: statusTone }]} />
-            </View>
-            <View style={styles.armText}>
-              <ThemedText type="smallBold">
-                {armed ? (isListening ? 'Armed · listening' : 'Armed · starting…') : 'Disarmed'}
-              </ThemedText>
-              <ThemedText type="caption" themeColor="textSecondary">
-                {armed
-                  ? 'Listening for your wake phrase'
-                  : 'Turn on to listen for your wake phrase'}
-              </ThemedText>
-            </View>
-            <Switch
-              value={armed}
-              onValueChange={toggleArmed}
-              trackColor={{ true: theme.safe, false: theme.backgroundSelected }}
-              thumbColor="#FFFFFF"
-            />
-          </Pressable>
-
-          {/* SOS */}
-          <View style={styles.ringWrap}>
-            <StatusRing onTrigger={handleTrigger} busy={sending} />
-            <ThemedText type="caption" themeColor="textTertiary" style={styles.ringHint}>
-              Hold the ring to alert your contacts with your location
+      {/* Protection status */}
+      <View
+        style={[
+          styles.statusCard,
+          Shadows.card,
+          { backgroundColor: theme.surface, borderColor: armed ? theme.safe : theme.border },
+        ]}>
+        <View style={styles.rowCenter}>
+          <View style={[styles.statusIcon, { backgroundColor: armed ? theme.safeSoft : theme.surfaceSunken }]}>
+            <Ionicons name={armed ? 'shield-checkmark' : 'shield-outline'} size={24} color={armed ? theme.safe : theme.textSecondary} />
+          </View>
+          <View style={styles.flex}>
+            <ThemedText type="subtitle">{armed ? t('home.protected') : t('home.notProtected')}</ThemedText>
+            <ThemedText type="caption" themeColor="textSecondary">
+              {armed ? (isListening ? t('home.listening') : t('home.starting')) : t('home.turnOnHint')}
             </ThemedText>
           </View>
-
-          {listenerError ? (
-            <View style={[styles.banner, { backgroundColor: theme.dangerSoft, borderColor: theme.danger }]}>
-              <Ionicons name="warning-outline" size={16} color={theme.danger} />
-              <ThemedText type="caption" style={{ color: theme.danger, flex: 1 }}>
-                {listenerError}
+          <Switch
+            value={armed}
+            onValueChange={toggleArmed}
+            accessibilityLabel={t('home.armSwitch')}
+            trackColor={{ true: theme.safe, false: theme.backgroundSelected }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+        <View style={styles.chips}>
+          {triggers.map((tr) => (
+            <View
+              key={tr.label}
+              style={[
+                styles.chip,
+                { backgroundColor: tr.on ? theme.safeSoft : theme.surfaceSunken },
+              ]}>
+              <Ionicons name={tr.icon} size={13} color={tr.on ? theme.safe : theme.textTertiary} />
+              <ThemedText type="caption" style={{ color: tr.on ? theme.safe : theme.textTertiary, fontWeight: '700' }}>
+                {tr.label}
               </ThemedText>
             </View>
-          ) : null}
+          ))}
+        </View>
+      </View>
 
-          {/* Status strip */}
-          <View style={styles.statRow}>
-            <StatTile
-              icon="people"
-              label="Contacts"
-              value={String(contacts.length)}
-              tone={contacts.length > 0 ? theme.safe : theme.danger}
-            />
-            <StatTile
-              icon="navigate"
-              label="Location"
-              value={settings.locationGrantedAt ? 'On' : 'Ask'}
-              tone={settings.locationGrantedAt ? theme.safe : theme.textSecondary}
-            />
-            <StatTile
-              icon="time"
-              label="Last alert"
-              value={lastIncident ? new Date(lastIncident.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
-              tone={theme.text}
-            />
-          </View>
+      {listenerError && armed ? (
+        <View style={[styles.banner, { backgroundColor: theme.warningSoft, borderColor: theme.warning }]}>
+          <Ionicons name="warning-outline" size={16} color={theme.warning} />
+          <ThemedText type="caption" style={{ color: theme.warning, flex: 1 }}>
+            {listenerError}
+          </ThemedText>
+        </View>
+      ) : null}
 
-          {/* Silent recording */}
-          <SectionCard
-            icon={isRecording ? 'radio-button-on' : 'mic'}
-            iconColor={isRecording ? theme.danger : theme.text}
-            iconBackground={isRecording ? theme.dangerSoft : theme.surfaceSunken}
-            title={isRecording ? 'Recording now' : 'Silent recording'}
-            subtitle={
-              isRecording
-                ? `Say “${settings.stopPhrase}”, or tap below, to stop and save.`
-                : `Records audio to this phone only. Say “${settings.recordPhrase}” hands-free.`
-            }>
-            <PrimaryButton
-              label={isRecording ? 'Stop and save recording' : 'Start silent recording'}
-              variant={isRecording ? 'danger' : 'outline'}
-              icon={isRecording ? 'stop' : 'mic-outline'}
-              onPress={() => toggleSilentRecording('manual')}
-            />
-          </SectionCard>
+      {/* SOS */}
+      <View style={styles.ringWrap}>
+        <StatusRing onTrigger={handleTrigger} busy={sending} />
+        <ThemedText type="caption" themeColor="textTertiary" style={styles.ringHint}>
+          {t('home.holdHint')}
+        </ThemedText>
+      </View>
 
-          {/* Phrases */}
-          <SectionCard icon="chatbubble-ellipses" title="Your phrases" subtitle="Change these any time in Settings.">
-            <PhraseLine color={theme.danger} phrase={settings.sosPhrase} desc="Texts your contacts your location and starts recording — automatically, no tap." />
-            <View style={[styles.divider, { backgroundColor: theme.hairline }]} />
-            <PhraseLine color={theme.safe} phrase={settings.recordPhrase} desc="Starts a recording saved to this phone only." />
-            <View style={[styles.divider, { backgroundColor: theme.hairline }]} />
-            <PhraseLine color={theme.safe} phrase={settings.stopPhrase} desc="Ends the recording and saves it to History." />
-          </SectionCard>
-        </ScrollView>
-      </SafeAreaView>
-      <LoginSheet visible={ready && !settings.authToken} />
-      <OnboardingSheet
-        visible={ready && !!settings.authToken && !settings.onboardingComplete}
-        onDone={() => {}}
-      />
-    </ThemedView>
+      {/* Quick actions */}
+      <View style={styles.grid}>
+        <Tile
+          icon={isRecording ? 'stop-circle' : 'mic'}
+          tone={isRecording ? 'danger' : 'neutral'}
+          title={isRecording ? t('home.recordingNow') : t('home.record')}
+          subtitle={isRecording ? t('home.tapToSave') : t('home.recordSub')}
+          onPress={() => toggleSilentRecording('manual')}
+        />
+        <Tile
+          icon="call"
+          tone="danger"
+          title={t('home.call112')}
+          subtitle={t('home.call112Sub')}
+          onPress={() => Linking.openURL('tel:112')}
+        />
+        <Tile
+          icon="people"
+          tone={contacts.length > 0 ? 'safe' : 'warning'}
+          title={t('home.contactsCount', { count: contacts.length })}
+          subtitle={contacts.length > 0 ? t('home.contactsSub') : t('home.contactsNone')}
+          onPress={() => router.navigate('/explore')}
+        />
+        <Tile
+          icon="keypad"
+          tone={settings.safetyPin ? 'safe' : 'warning'}
+          title={t('home.pin')}
+          subtitle={settings.safetyPin ? t('home.pinSet') : t('home.pinNotSet')}
+          onPress={() => router.navigate('/settings')}
+        />
+      </View>
+
+      {/* How to call for help */}
+      <View style={[styles.howCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <ThemedText type="label" themeColor="textTertiary">
+          {t('home.waysTitle')}
+        </ThemedText>
+        <Way icon="mic" text={t('home.waySay', { phrase: settings.sosPhrase })} />
+        <Way icon="volume-high" text={t('home.wayButtons')} />
+        <Way icon="radio-button-on" text={t('home.wayHold')} />
+        {settings.shakeToSos ? <Way icon="phone-portrait" text={t('home.wayShake')} /> : null}
+      </View>
+    </Screen>
   );
 }
 
-function StatTile({
+function Tile({
   icon,
-  label,
-  value,
   tone,
+  title,
+  subtitle,
+  onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value: string;
-  tone: string;
+  tone: 'neutral' | 'safe' | 'danger' | 'warning';
+  title: string;
+  subtitle: string;
+  onPress: () => void;
 }) {
   const theme = useTheme();
+  const color = { neutral: theme.text, safe: theme.safe, danger: theme.danger, warning: theme.warning }[tone];
+  const soft = { neutral: theme.surfaceSunken, safe: theme.safeSoft, danger: theme.dangerSoft, warning: theme.warningSoft }[tone];
   return (
-    <View style={[styles.statTile, { backgroundColor: theme.surface, borderColor: theme.border }, Shadows.card]}>
-      <Ionicons name={icon} size={16} color={tone} />
-      <ThemedText type="subtitle" numberOfLines={1} adjustsFontSizeToFit style={{ color: tone, marginTop: 2 }}>
-        {value}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.tile,
+        Shadows.card,
+        { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.75 : 1 },
+      ]}>
+      <View style={[styles.tileIcon, { backgroundColor: soft }]}>
+        <Ionicons name={icon} size={20} color={color} />
+      </View>
+      <ThemedText type="smallBold" numberOfLines={1}>
+        {title}
       </ThemedText>
-      <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
-        {label}
+      <ThemedText type="caption" themeColor="textSecondary" numberOfLines={2}>
+        {subtitle}
       </ThemedText>
-    </View>
+    </Pressable>
   );
 }
 
-function PhraseLine({ color, phrase, desc }: { color: string; phrase: string; desc: string }) {
+function Way({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
+  const theme = useTheme();
   return (
-    <View style={styles.phraseRow}>
-      <ThemedText type="smallBold" style={{ color }}>
-        “{phrase}”
-      </ThemedText>
-      <ThemedText type="caption" themeColor="textSecondary">
-        {desc}
+    <View style={styles.way}>
+      <Ionicons name={icon} size={16} color={theme.textSecondary} style={styles.wayIcon} />
+      <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>
+        {text}
       </ThemedText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  safeArea: { flex: 1, alignItems: 'center' },
-  scrollFlex: { flex: 1, width: '100%' },
-  scroll: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    paddingHorizontal: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.four,
-    gap: Spacing.three,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.three,
-    marginBottom: Spacing.one,
-  },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  brandMark: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.small,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  flex: { flex: 1, minWidth: 0 },
+  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.one },
+  brandMark: { width: 32, height: 32, borderRadius: Radius.small, alignItems: 'center', justifyContent: 'center' },
   brandText: { fontSize: 20, fontWeight: '800', letterSpacing: 0.5 },
-  armCard: {
+  sosCard: { gap: Spacing.three, padding: Spacing.three + 4, borderRadius: Radius.large, borderWidth: 1.5 },
+  pulseDot: { width: 10, height: 10, borderRadius: 5 },
+  statusCard: { gap: Spacing.three, padding: Spacing.three + 4, borderRadius: Radius.large, borderWidth: 1 },
+  statusIcon: { width: 48, height: 48, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
-    padding: Spacing.three,
-    borderRadius: Radius.large,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  armDotWrap: {
-    width: 40,
-    height: 40,
+    gap: 5,
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  armDot: { width: 12, height: 12, borderRadius: 6 },
-  armText: { flex: 1, minWidth: 0, gap: 1 },
-  ringWrap: { alignItems: 'center', paddingTop: Spacing.four, paddingBottom: Spacing.two, gap: Spacing.three },
-  ringHint: { textAlign: 'center', maxWidth: 240 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -277,16 +280,26 @@ const styles = StyleSheet.create({
     borderRadius: Radius.medium,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  statRow: { flexDirection: 'row', gap: Spacing.two },
-  statTile: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: 'flex-start',
-    gap: 2,
+  ringWrap: { alignItems: 'center', paddingVertical: Spacing.three, gap: Spacing.three },
+  ringHint: { textAlign: 'center', maxWidth: 260 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  tile: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    gap: 4,
     padding: Spacing.three,
-    borderRadius: Radius.medium,
+    borderRadius: Radius.large,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  phraseRow: { gap: 3 },
-  divider: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.one },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.one,
+  },
+  howCard: { gap: Spacing.two + 2, padding: Spacing.three + 4, borderRadius: Radius.large, borderWidth: StyleSheet.hairlineWidth },
+  way: { flexDirection: 'row', gap: Spacing.two + 2 },
+  wayIcon: { marginTop: 2 },
 });

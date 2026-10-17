@@ -13,7 +13,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../helpers.php';
-require_once __DIR__ . '/../ebulksms.php';
+require_once __DIR__ . '/../sms.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     json_response(['ok' => true]);
@@ -60,7 +60,7 @@ if (count($phones) === 0) {
     json_response(['ok' => false, 'error' => 'No valid recipient phone numbers.'], 422);
 }
 
-$result = ebulksms_send($phones, $message);
+$result = sms_send($phones, $message);
 
 $stmt = $pdo->prepare(
     'INSERT INTO sos_alerts (user_id, incident_id, message, latitude, longitude, recipients_json, result_json, status, created_at)
