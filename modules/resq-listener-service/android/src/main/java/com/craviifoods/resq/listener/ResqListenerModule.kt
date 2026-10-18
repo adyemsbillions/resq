@@ -68,6 +68,23 @@ class ResqListenerModule : Module() {
       )
     }
 
+    /** True once the user has enabled RESQ's guard in Settings → Accessibility. */
+    AsyncFunction("isGuardServiceEnabled") {
+      ResqGuardService.isEnabled(context)
+    }
+
+    /** Opens the system Accessibility list so the user can turn the guard on. */
+    AsyncFunction("openAccessibilitySettings") {
+      val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+    }
+
+    /** Engine toggles this: true only during an owner-triggered SOS with lockdown on. */
+    AsyncFunction("setGuardActive") { active: Boolean ->
+      ResqGuardService.guardActive = active
+    }
+
     /** Shake-to-SOS and crash detection switches (see MotionTrigger). Persisted. */
     AsyncFunction("setMotionTriggers") { shake: Boolean, crash: Boolean ->
       ResqListenerService.setMotionTriggers(context, shake, crash)

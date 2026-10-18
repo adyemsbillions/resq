@@ -15,15 +15,6 @@ import { useT } from '@/i18n';
 type Step = 'phone' | 'code';
 
 /**
- * TEST-BUILD ONLY. Lets you into the app without a working SMS/OTP round-trip,
- * so the UI can be reviewed on a device while the SMS provider is still being
- * sorted. It sets a placeholder session token — authenticated backend calls
- * (SOS relay, push, heartbeat) will fail by design in this mode. MUST be set to
- * false before any Play Store build. Remove this and the button below then.
- */
-const DEV_PREVIEW_LOGIN = true;
-
-/**
  * Gates the app behind phone-number verification — no passwords, just a
  * code sent by SMS via the RESQ backend (backend/php in this repo). Shown
  * whenever settings.authToken is missing; once verify() succeeds it saves
@@ -233,23 +224,6 @@ export function LoginSheet({ visible }: { visible: boolean }) {
               onPress={step === 'phone' ? sendCode : verify}
               style={styles.cta}
             />
-            {DEV_PREVIEW_LOGIN ? (
-              <Pressable
-                onPress={() =>
-                  saveSettings({
-                    authToken: 'preview-mode',
-                    phone: 'Preview mode',
-                    webhookUrl: settings.webhookUrl?.trim() ? settings.webhookUrl : RESQ_RELAY_URL,
-                  })
-                }
-                hitSlop={8}
-                style={styles.preview}>
-                <Ionicons name="eye-outline" size={15} color={theme.textSecondary} />
-                <ThemedText type="caption" themeColor="textSecondary">
-                  Preview the app without signing in (test build)
-                </ThemedText>
-              </Pressable>
-            ) : null}
           </View>
         </SafeAreaView>
       </ThemedView>
@@ -297,11 +271,4 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.two,
   },
   cta: { width: '100%' },
-  preview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one,
-    paddingVertical: Spacing.three,
-  },
 });

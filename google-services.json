@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "189103539512",
+    "project_id": "resq-b9307",
+    "storage_bucket": "resq-b9307.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:189103539512:android:ccd2bc76566af24b4c6dcd",
+        "android_client_info": {
+          "package_name": "com.craviifoods.resq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVl3RCWso1uw9bT0OBWb9JVVf-g2j2q1Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

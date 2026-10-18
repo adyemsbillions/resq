@@ -33,6 +33,9 @@ interface ListenerNativeModule {
   stopOfflineListening(): Promise<void>;
   setMotionTriggers(shake: boolean, crash: boolean): Promise<void>;
   dismissCrashAlert(): Promise<void>;
+  isGuardServiceEnabled(): Promise<boolean>;
+  openAccessibilitySettings(): Promise<void>;
+  setGuardActive(active: boolean): Promise<void>;
   startRecording(): Promise<string>;
   stopRecording(): Promise<{ uri: string; durationMs: number } | null>;
   addListener(event: 'onAction', listener: (e: { action: string }) => void): { remove(): void };
@@ -140,6 +143,26 @@ export function addListenerActionListener(onAction: (action: string) => void): (
 /** Shake-to-SOS and crash detection (native, keeps working off screen). No-op where unsupported. */
 export async function setMotionTriggers(shake: boolean, crash: boolean): Promise<void> {
   await native?.setMotionTriggers(shake, crash).catch(() => {});
+}
+
+// ─── Lockdown during SOS (optional accessibility guard) ──────────────────────
+
+/** Whether the native guard exists on this build at all (Android only). */
+export const isSosLockdownSupported = native != null;
+
+/** True once the user has turned RESQ's guard on in Settings → Accessibility. */
+export async function isLockdownServiceEnabled(): Promise<boolean> {
+  return (await native?.isGuardServiceEnabled().catch(() => false)) ?? false;
+}
+
+/** Sends the user to the system Accessibility list to enable the guard. */
+export async function openAccessibilitySettings(): Promise<void> {
+  await native?.openAccessibilitySettings().catch(() => {});
+}
+
+/** Engine-only: active during an owner-triggered SOS when lockdown is on. */
+export async function setLockdownActive(active: boolean): Promise<void> {
+  await native?.setGuardActive(active).catch(() => {});
 }
 
 export async function dismissCrashAlert(): Promise<void> {

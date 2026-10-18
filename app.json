@@ -40,7 +40,8 @@
         "android.permission.WRITE_CONTACTS",
         "android.permission.SEND_SMS"
       ],
-      "package": "com.craviifoods.resq"
+      "package": "com.craviifoods.resq",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "static",
@@ -50,11 +51,12 @@
       "expo-router",
       "./plugins/withResqBackground",
       "./plugins/withDisguise",
+      "./plugins/withArmOnly",
       [
         "expo-splash-screen",
         {
           "backgroundColor": "#232323",
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/splash-blank.png",
           "imageWidth": 200,
           "resizeMode": "contain"
         }

@@ -74,6 +74,12 @@ export interface AppSettings {
   shakeToSos?: boolean;
   /** Ask "are you OK?" after a violent impact, then SOS if no answer. Off by default. */
   crashDetection?: boolean;
+  /**
+   * During an active SOS, resist the power menu and quick-settings shade
+   * (needs the accessibility guard enabled). Off by default. Stops on the
+   * safety PIN, and never fights the hardware force-restart.
+   */
+  lockdownDuringSos?: boolean;
   /** App language — see src/i18n. Defaults to English. */
   language?: 'en' | 'pcm' | 'ha' | 'yo' | 'ig';
   /**
