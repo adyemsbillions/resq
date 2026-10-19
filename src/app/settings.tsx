@@ -15,6 +15,7 @@ import { Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { LANGUAGES, useT } from '@/i18n';
 import { clearIncidents } from '@/services/incidentService';
+import { isSosLockdownSupported, openAccessibilitySettings } from '@/services/listenerService';
 import { promptToEnableLocation } from '@/services/locationService';
 import type { AppSettings } from '@/types';
 
@@ -80,6 +81,29 @@ export default function SettingsScreen() {
     Alert.alert(t('disguise.confirmTitle'), t('disguise.confirmBody'), [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('disguise.turnOn'), onPress: () => void saveSettings({ disguise: true }) },
+    ]);
+  };
+
+  const setLockdown = async (value: boolean) => {
+    if (!value) {
+      await saveSettings({ lockdownDuringSos: false });
+      return;
+    }
+    if (!isSosLockdownSupported) {
+      Alert.alert(t('lockdown.unsupportedTitle'), t('lockdown.unsupportedBody'));
+      return;
+    }
+    // The guard needs the accessibility service, which only the user can turn
+    // on by hand. Explain plainly, then take them there.
+    Alert.alert(t('lockdown.enableTitle'), t('lockdown.enableBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('lockdown.openSettings'),
+        onPress: async () => {
+          await saveSettings({ lockdownDuringSos: true });
+          await openAccessibilitySettings();
+        },
+      },
     ]);
   };
 
@@ -240,6 +264,14 @@ export default function SettingsScreen() {
           subtitle={t('disguise.sub')}
           switchValue={!!settings.disguise}
           onSwitch={setDisguise}
+        />
+        <ListRow
+          icon="lock-closed"
+          tone="warning"
+          title={t('settings.lockdown')}
+          subtitle={t('settings.lockdownSub')}
+          switchValue={!!settings.lockdownDuringSos}
+          onSwitch={setLockdown}
         />
         <ListRow icon="shield-checkmark-outline" title={t('settings.endAlert')} subtitle={t('settings.endAlertSub')} chevron onPress={() => setEndAlert(true)} />
       </Group>

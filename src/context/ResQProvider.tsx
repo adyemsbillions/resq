@@ -6,6 +6,7 @@ import { registerPushToken } from '@/services/pushService';
 import {
   cancelCrashCountdown,
   confirmSafe,
+  configureLockdown,
   configureMotionTriggers,
   configureListener,
   getEngineState,
@@ -144,6 +145,11 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     if (!ready) return;
     configureMotionTriggers(!!settings.shakeToSos, !!settings.crashDetection);
   }, [ready, settings.shakeToSos, settings.crashDetection]);
+
+  useEffect(() => {
+    if (!ready) return;
+    configureLockdown(!!settings.lockdownDuringSos);
+  }, [ready, settings.lockdownDuringSos]);
 
   // Hand this device's push token to the backend once the person is signed
   // in, so an admin has somewhere to send notifications. Re-runs if the

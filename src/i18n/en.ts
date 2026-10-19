@@ -190,6 +190,8 @@ export const en = {
   'settings.sensHint.balanced': 'Catches most mishearings while staying careful.',
   'settings.sensHint.sensitive': 'Catches the most mishearings. Recommended.',
   'settings.safety': 'Safety',
+  'settings.lockdown': 'Lock the phone during SOS',
+  'settings.lockdownSub': 'Resist the power menu and quick settings while an SOS is active',
   'settings.endAlert': 'End an alert',
   'settings.endAlertSub': 'Enter your safety PIN to stop an SOS',
   'settings.general': 'General',
@@ -231,6 +233,14 @@ export const en = {
   'pin.errShortDuress': 'Use at least 4 digits for the duress PIN.',
   'pin.errDuressFirst': 'Set a safety PIN before a duress PIN.',
   'pin.errSame': 'The duress PIN must be different from the safety PIN.',
+
+  // Lockdown during SOS
+  'lockdown.enableTitle': 'Lock the phone during an SOS',
+  'lockdown.enableBody':
+    'While an SOS you started is active, RESQ will close the power menu and the quick-settings panel, so it is harder for someone to switch your phone off or turn off data and location. It stops the moment you enter your safety PIN, and does nothing at any other time.\n\nTo work, it needs you to turn on “RESQ Safety Guard” on the next screen (Accessibility). It cannot block a forced restart (holding power + volume-down).',
+  'lockdown.openSettings': 'Open Accessibility',
+  'lockdown.unsupportedTitle': 'Not available',
+  'lockdown.unsupportedBody': 'This feature is only available on the full Android build of RESQ.',
 
   // Disguise
   'disguise.title': 'Disguise as calculator',

@@ -34,6 +34,7 @@ import {
   isBackgroundListeningSupported,
   nativeRecorder,
   setMotionTriggers,
+  setLockdownActive,
   startBackgroundListening,
   stopBackgroundListening,
 } from '@/services/listenerService';
@@ -305,6 +306,14 @@ export async function triggerSOS(source: TriggerSource, note?: string): Promise<
   // confirmation that the trigger registered.
   void pulseSosTriggered();
 
+  // Engage lockdown the INSTANT the SOS fires — before the GPS fix and the
+  // texts, which can take several seconds (longer on a weak background
+  // network). Otherwise the power menu and quick settings stay reachable for
+  // those seconds. A fresh trigger is never a duress session, so turning it on
+  // now is always correct; the finally block reconciles it (off if no session
+  // ends up being created).
+  if (lockdownEnabled) void setLockdownActive(true);
+
   try {
     const [settings, contacts] = await Promise.all([getSettings(), listContacts()]);
     const recipients = alertRecipients(contacts);
@@ -366,6 +375,9 @@ export async function triggerSOS(source: TriggerSource, note?: string): Promise<
     incidentsChanged();
   } finally {
     sosInFlight = false;
+    // Reconcile: keep the guard on if an SOS session is now active, turn it
+    // off if none was created (e.g. no recipients).
+    updateGuard();
   }
 }
 
@@ -423,9 +435,27 @@ let sosSession: SosSession | null = null;
 let sessionTimer: ReturnType<typeof setInterval> | null = null;
 let tickInFlight = false;
 
+// Opt-in "lockdown during SOS" — kept in sync by the provider from settings.
+let lockdownEnabled = false;
+
+export function configureLockdown(enabled: boolean) {
+  lockdownEnabled = enabled;
+  updateGuard();
+}
+
+/**
+ * The guard resists the power menu / quick settings only during an SOS the
+ * owner triggered — never during a DURESS session, so a forced "cancel" looks
+ * completely normal and doesn't reveal the alert is still running.
+ */
+function updateGuard() {
+  void setLockdownActive(lockdownEnabled && !!sosSession && !sosSession.duress);
+}
+
 function publishSession() {
   // A duress session must be invisible: the UI shows "no active SOS".
   setState({ sosActive: !!sosSession && !sosSession.duress });
+  updateGuard();
 }
 
 async function saveSession() {
