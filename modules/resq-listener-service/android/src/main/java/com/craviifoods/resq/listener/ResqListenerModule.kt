@@ -85,6 +85,66 @@ class ResqListenerModule : Module() {
       ResqGuardService.guardActive = active
     }
 
+    /** Engine toggles this: true while RESQ is armed with "block Settings while armed" on. */
+    AsyncFunction("setSettingsBlockActive") { active: Boolean ->
+      ResqGuardService.blockSettingsActive = active
+    }
+
+    /** Find-my-phone over SMS: the on/off switch and the secret locate code (see ResqSmsCommandReceiver). */
+    AsyncFunction("setFinderConfig") { enabled: Boolean, pin: String ->
+      ResqListenerService.setFinderConfig(context, enabled, pin)
+    }
+
+    /** Numbers the SIM-change alert texts (the owner's emergency contacts). */
+    AsyncFunction("setFinderNumbers") { numbers: List<String> ->
+      ResqListenerService.setFinderNumbers(context, numbers)
+    }
+
+    /** SIM-change alert on/off (see SimWatch). */
+    AsyncFunction("setSimAlert") { enabled: Boolean ->
+      ResqListenerService.setSimAlert(context, enabled)
+    }
+
+    /** Checks the SIM against the stored baseline now (JS calls this on launch, as a backup to boot). */
+    AsyncFunction("checkSimChange") {
+      SimWatch.check(context)
+    }
+
+    // ─── Hardened mode (device admin / device owner) ─────────────────────────
+
+    AsyncFunction("isDeviceAdminActive") {
+      ResqAdmin.isAdminActive(context)
+    }
+
+    AsyncFunction("isDeviceOwner") {
+      ResqAdmin.isDeviceOwner(context)
+    }
+
+    /** Opens the system screen where the owner approves RESQ as a device admin. */
+    AsyncFunction("requestDeviceAdmin") {
+      val intent = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(
+          android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+          ResqDeviceAdminReceiver.component(context),
+        )
+        .putExtra(
+          android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+          "RESQ uses this to lock or erase your phone remotely by SMS if it is lost or stolen, and to keep protection on.",
+        )
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+    }
+
+    /** Opt-in for the remote WIPE command (off by default). */
+    AsyncFunction("setRemoteWipeAllowed") { allowed: Boolean ->
+      ResqListenerService.setRemoteWipeAllowed(context, allowed)
+    }
+
+    /** Hides/shows the status bar during an SOS lockdown (Device Owner only). */
+    AsyncFunction("setStatusBarHidden") { hidden: Boolean ->
+      ResqAdmin.setStatusBarDisabled(context, hidden)
+    }
+
     /** Shake-to-SOS and crash detection switches (see MotionTrigger). Persisted. */
     AsyncFunction("setMotionTriggers") { shake: Boolean, crash: Boolean ->
       ResqListenerService.setMotionTriggers(context, shake, crash)

@@ -35,6 +35,8 @@ import {
   nativeRecorder,
   setMotionTriggers,
   setLockdownActive,
+  setSettingsBlockActive,
+  setStatusBarHidden,
   startBackgroundListening,
   stopBackgroundListening,
 } from '@/services/listenerService';
@@ -449,7 +451,11 @@ export function configureLockdown(enabled: boolean) {
  * completely normal and doesn't reveal the alert is still running.
  */
 function updateGuard() {
-  void setLockdownActive(lockdownEnabled && !!sosSession && !sosSession.duress);
+  const active = lockdownEnabled && !!sosSession && !sosSession.duress;
+  void setLockdownActive(active);
+  // Device Owner only (no-op otherwise): also hide the status bar so the
+  // pull-down shade can't be reached at all during the lockdown.
+  void setStatusBarHidden(active);
 }
 
 function publishSession() {
@@ -782,6 +788,7 @@ addListenerActionListener(handleAction);
 
 let armed = false;
 let armedToken: string | undefined;
+let blockSettingsEnabled = false;
 let stopHeartbeat: (() => void) | null = null;
 let locationRefreshTimer: ReturnType<typeof setInterval> | null = null;
 const LOCATION_REFRESH_MS = 5 * 60 * 1000;
@@ -828,6 +835,8 @@ export function setArmed(nextArmed: boolean, authToken: string | undefined) {
 
   armed = nextArmed;
   armedToken = authToken;
+  // The Settings block follows the armed state — on when armed, off when not.
+  updateSettingsBlock();
   armGeneration += 1;
   const generation = armGeneration;
 
@@ -857,6 +866,21 @@ export function setArmed(nextArmed: boolean, authToken: string | undefined) {
     if (!sosSession) void stopBackgroundListening();
     void dismissListeningNotification();
   }
+}
+
+/** Applies the "block the Settings app while armed" switch from Settings. */
+export function configureSettingsBlock(enabled: boolean) {
+  blockSettingsEnabled = enabled;
+  updateSettingsBlock();
+}
+
+/**
+ * The Settings block only acts while RESQ is BOTH armed and the switch is on,
+ * so it never traps the owner out of Settings when protection is off. Needs the
+ * accessibility guard enabled too, or the native side quietly does nothing.
+ */
+function updateSettingsBlock() {
+  void setSettingsBlockActive(blockSettingsEnabled && armed);
 }
 
 export function configureListener(cfg: WakeListenerConfig) {

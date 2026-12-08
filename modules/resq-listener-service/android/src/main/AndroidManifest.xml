@@ -13,6 +13,14 @@
   <!-- Lets the crash "Are you OK?" alert light the screen; Android 14+ may
        limit this to a heads-up notification, which still works. -->
   <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <!-- Find-my-phone over SMS: hear the owner's coded "RESQ FIND <code>" text
+       (RECEIVE_SMS) and text the location back (SEND_SMS). Play-restricted —
+       for the direct-APK build only. -->
+  <uses-permission android:name="android.permission.RECEIVE_SMS" />
+  <uses-permission android:name="android.permission.SEND_SMS" />
+  <!-- SIM-change alert: notice when the SIM is swapped and read what the OS
+       still exposes about the new SIM (carrier, and the number where allowed). -->
+  <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
   <application>
     <service
@@ -25,6 +33,34 @@
       android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Find-my-phone over SMS. Manifest-registered so it wakes RESQ even when
+         nothing is running. The BROADCAST_SMS permission means only the system
+         can deliver to it, and it acts only on a text carrying the owner's
+         secret locate code. -->
+    <receiver
+      android:name="com.craviifoods.resq.listener.ResqSmsCommandReceiver"
+      android:exported="true"
+      android:permission="android.permission.BROADCAST_SMS">
+      <intent-filter android:priority="999">
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Hardened mode. Device admin backs the remote LOCK / WIPE commands; the
+         owner can further make RESQ Device Owner (one-time adb) to turn location
+         on remotely and disable the status bar during an SOS. -->
+    <receiver
+      android:name="com.craviifoods.resq.listener.ResqDeviceAdminReceiver"
+      android:permission="android.permission.BIND_DEVICE_ADMIN"
+      android:exported="true">
+      <meta-data
+        android:name="android.app.device_admin"
+        android:resource="@xml/resq_device_admin" />
+      <intent-filter>
+        <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
       </intent-filter>
     </receiver>
 

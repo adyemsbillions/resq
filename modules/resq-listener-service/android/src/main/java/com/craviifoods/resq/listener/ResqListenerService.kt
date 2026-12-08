@@ -70,6 +70,18 @@ class ResqListenerService : Service() {
     private const val PREF_ARMED = "armed"
     private const val PREF_SHAKE = "shake"
     private const val PREF_CRASH = "crash"
+    // Find-my-phone over SMS (see ResqSmsCommandReceiver). Read by the receiver
+    // with no running service, so it lives in the same prefs.
+    private const val PREF_FIND_ENABLED = "find_enabled"
+    private const val PREF_FIND_PIN = "find_pin"
+    // Numbers the SIM-change alert texts (the owner's emergency contacts),
+    // stored newline-joined so the receiver can read them with no service.
+    private const val PREF_FIND_NUMBERS = "find_numbers"
+    // SIM-change alert (see SimWatch).
+    private const val PREF_SIM_ALERT = "sim_alert"
+    private const val PREF_SIM_FP = "sim_fingerprint"
+    // Hardened mode: whether the remote WIPE command is allowed (opt-in).
+    private const val PREF_WIPE_ALLOWED = "remote_wipe"
 
     @Volatile
     var isRunning = false
@@ -89,6 +101,53 @@ class ResqListenerService : Service() {
     fun dismissCrashAlert(context: Context) {
       NotificationManagerCompat.from(context).cancel(CRASH_NOTIFICATION_ID)
     }
+
+    /** Saves the find-my-phone switch + secret locate code (used by the SMS receiver). */
+    fun setFinderConfig(context: Context, enabled: Boolean, pin: String) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putBoolean(PREF_FIND_ENABLED, enabled).putString(PREF_FIND_PIN, pin).apply()
+    }
+
+    fun finderEnabled(context: Context): Boolean =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_FIND_ENABLED, false)
+
+    fun finderPin(context: Context): String =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_FIND_PIN, "")?.trim().orEmpty()
+
+    /** Numbers the SIM-change alert texts. Stored newline-joined. */
+    fun setFinderNumbers(context: Context, numbers: List<String>) {
+      val clean = numbers.map { it.trim() }.filter { it.isNotEmpty() }
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        .putString(PREF_FIND_NUMBERS, clean.joinToString("\n")).apply()
+    }
+
+    fun finderNumbers(context: Context): List<String> =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_FIND_NUMBERS, "")
+        ?.split("\n")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+    /** SIM-change alert on/off (see SimWatch). */
+    fun setSimAlert(context: Context, enabled: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_SIM_ALERT, enabled).apply()
+    }
+
+    fun simAlertEnabled(context: Context): Boolean =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_SIM_ALERT, false)
+
+    /** The last-seen SIM fingerprint, so SimWatch can tell when it changes. */
+    fun simFingerprint(context: Context): String =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_SIM_FP, "").orEmpty()
+
+    fun setSimFingerprint(context: Context, value: String) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_SIM_FP, value).apply()
+    }
+
+    /** Whether the remote WIPE command may erase the phone (opt-in, off by default). */
+    fun setRemoteWipeAllowed(context: Context, allowed: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_WIPE_ALLOWED, allowed).apply()
+    }
+
+    fun remoteWipeAllowed(context: Context): Boolean =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_WIPE_ALLOWED, false)
 
     /** Set by the Expo module while JS is observing. */
     @Volatile

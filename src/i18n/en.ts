@@ -192,8 +192,22 @@ export const en = {
   'settings.safety': 'Safety',
   'settings.lockdown': 'Lock the phone during SOS',
   'settings.lockdownSub': 'Resist the power menu and quick settings while an SOS is active',
+  'settings.blockSettings': 'Block the Settings app while armed',
+  'settings.blockSettingsSub': 'Stop anyone opening the phone’s Settings while RESQ is armed',
   'settings.endAlert': 'End an alert',
   'settings.endAlertSub': 'Enter your safety PIN to stop an SOS',
+  'settings.findGroup': 'Find my phone',
+  'settings.findGroupFooter':
+    'Locate this phone by SMS if it is ever lost or stolen — even with mobile data off, as long as the SIM has signal.',
+  'settings.findEnable': 'Find my phone by SMS',
+  'settings.findEnableSub': 'Reply to your secret “RESQ FIND” text with this phone’s location',
+  'settings.findCode': 'Locate code',
+  'settings.simAlert': 'Alert me if the SIM changes',
+  'settings.simAlertSub': 'Text your contacts the new number and location if the SIM is swapped',
+  'settings.findHelp': 'How to find this phone',
+  'settings.findHelpSub': 'Show the text to send',
+  'settings.findCompose': 'Locate a phone now',
+  'settings.findComposeSub': 'Open Messages with the command ready',
   'settings.general': 'General',
   'settings.language': 'Language',
   'settings.languageNote': 'SOS messages to your contacts are always sent in English, so everyone can read them.',
@@ -241,6 +255,62 @@ export const en = {
   'lockdown.openSettings': 'Open Accessibility',
   'lockdown.unsupportedTitle': 'Not available',
   'lockdown.unsupportedBody': 'This feature is only available on the full Android build of RESQ.',
+
+  // Block the Settings app while armed
+  'blockSettings.enableTitle': 'Block the Settings app while armed',
+  'blockSettings.enableBody':
+    'While RESQ is armed, this sends anyone who opens the phone’s Settings app straight back to the home screen — so a thief can’t open App info to force-stop RESQ, turn off this guard, or switch data and location off.\n\nIt only blocks the system Settings app, and only while RESQ is armed; you can still open RESQ, and you reach Settings again just by disarming. It uses the same “RESQ Safety Guard” on the next screen (Accessibility). It cannot block a forced restart (holding power + volume-down).',
+
+  // Find my phone (SMS)
+  'find.title': 'Locate code',
+  'find.sheetSub':
+    'A secret code you’ll text to this phone to find it. Keep it to yourself — anyone who knows it can locate this phone.',
+  'find.codeLabel': 'Locate code',
+  'find.codeShortTitle': 'Code too short',
+  'find.codeShortBody': 'Use at least 3 characters for the locate code.',
+  'find.unsupportedTitle': 'Not available',
+  'find.unsupportedBody': 'Find-my-phone by SMS is only available on the full Android build of RESQ.',
+  'find.needCodeTitle': 'Set a locate code first',
+  'find.needCodeBody': 'Choose a secret code. You’ll text “RESQ FIND <code>” to this phone to locate it.',
+  'find.setCode': 'Set code',
+  'find.permTitle': 'Allow SMS to finish setup',
+  'find.permBody':
+    'Find-my-phone needs permission to receive your command text and to reply with the location. Without both it can’t work. Grant them in Settings → Apps → RESQ → Permissions.',
+  'find.helpTitle': 'Find this phone',
+  'find.helpBody':
+    'From any phone, text:\n\nRESQ FIND {code}\n\nto {phone}. This phone replies with a Google Maps link to where it is — even with mobile data off, as long as the SIM has signal.',
+  'find.thisPhone': 'this phone’s number',
+
+  // Hardened mode (device admin / device owner)
+  'hard.group': 'Hardened mode',
+  'hard.groupFooter':
+    'Lock, erase or locate this phone remotely by SMS, and resist tampering. For the direct-APK build.',
+  'hard.admin': 'Device admin',
+  'hard.adminSubOn': 'On — remote lock and wipe can work',
+  'hard.adminSubOff': 'Tap to let RESQ lock or erase this phone remotely',
+  'hard.owner': 'Device owner',
+  'hard.ownerSub': 'Unlocks turning location on remotely and hiding the status bar',
+  'hard.ownerNo': 'Not set up',
+  'hard.wipe': 'Allow remote wipe',
+  'hard.wipeSub': 'Let “RESQ WIPE <code>” factory-reset this phone',
+  'hard.wipeConfirmTitle': 'Allow remote wipe?',
+  'hard.wipeConfirmBody':
+    'Anyone who texts “RESQ WIPE” with your locate code will factory-reset this phone. That erases everything on it and cannot be undone. Only turn this on if you understand that.',
+  'hard.wipeEnable': 'Allow',
+  'hard.commands': 'Remote commands',
+  'hard.commandsSub': 'Show the texts you can send',
+  'hard.commandsBody':
+    'From any phone, text one of these to this phone — mobile data can be off:\n\nRESQ FIND {code} — reply with its location\nRESQ LOCK {code} — lock the screen\nRESQ WIPE {code} — erase the phone (only if allowed above)\n\nEach needs your locate code. Lock and wipe need device admin to be on.',
+  'hard.setupTitle': 'Become device owner (advanced)',
+  'hard.setupBody':
+    'Device owner lets RESQ turn location on remotely and hide the status bar during an SOS, and makes RESQ far harder to remove.\n\nIt is a one-time setup on a freshly-reset phone with no accounts added yet, using a computer with adb:\n\nadb shell dpm set-device-owner com.craviifoods.resq/.listener.ResqDeviceAdminReceiver\n\nIt cannot be done from inside the app.',
+
+  // SIM-change alert
+  'sim.needContactTitle': 'Add a contact first',
+  'sim.needContactBody': 'The SIM-change alert texts your emergency contacts, so add at least one in the Contacts tab before turning it on.',
+  'sim.permTitle': 'Allow phone + SMS to finish setup',
+  'sim.permBody':
+    'The SIM-change alert needs permission to read the phone state (to notice a new SIM) and to send SMS (to tell your contacts). Without both it can’t work. Grant them in Settings → Apps → RESQ → Permissions.\n\nNote: newer Android phones hide the SIM’s serial and number from apps, so the new number may show as “unknown” — the alert still sends the new network and the phone’s location.',
 
   // Disguise
   'disguise.title': 'Disguise as calculator',

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Policies for ResqDeviceAdminReceiver. force-lock backs the remote LOCK
+     command; wipe-data backs the (opt-in) remote WIPE. Being device admin is
+     also the base the owner upgrades to full Device Owner (via adb) to unlock
+     turning location on remotely and disabling the status bar. -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-policies>
+    <force-lock />
+    <wipe-data />
+  </uses-policies>
+</device-admin>

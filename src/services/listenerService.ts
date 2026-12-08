@@ -32,10 +32,20 @@ interface ListenerNativeModule {
   startOfflineListening(grammar: string): Promise<void>;
   stopOfflineListening(): Promise<void>;
   setMotionTriggers(shake: boolean, crash: boolean): Promise<void>;
+  setFinderConfig(enabled: boolean, pin: string): Promise<void>;
+  setFinderNumbers(numbers: string[]): Promise<void>;
+  setSimAlert(enabled: boolean): Promise<void>;
+  checkSimChange(): Promise<void>;
+  isDeviceAdminActive(): Promise<boolean>;
+  isDeviceOwner(): Promise<boolean>;
+  requestDeviceAdmin(): Promise<void>;
+  setRemoteWipeAllowed(allowed: boolean): Promise<void>;
+  setStatusBarHidden(hidden: boolean): Promise<void>;
   dismissCrashAlert(): Promise<void>;
   isGuardServiceEnabled(): Promise<boolean>;
   openAccessibilitySettings(): Promise<void>;
   setGuardActive(active: boolean): Promise<void>;
+  setSettingsBlockActive(active: boolean): Promise<void>;
   startRecording(): Promise<string>;
   stopRecording(): Promise<{ uri: string; durationMs: number } | null>;
   addListener(event: 'onAction', listener: (e: { action: string }) => void): { remove(): void };
@@ -145,6 +155,61 @@ export async function setMotionTriggers(shake: boolean, crash: boolean): Promise
   await native?.setMotionTriggers(shake, crash).catch(() => {});
 }
 
+/** Whether find-my-phone over SMS is possible here (Android + module linked). */
+export const isFindMyPhoneSupported = native != null;
+
+/**
+ * Pushes the find-my-phone config to native (the SMS command receiver reads it
+ * from storage with no running service). No-op where unsupported. Does NOT
+ * request any permission — that's done in Settings when turning it on.
+ */
+export async function setFinderConfig(enabled: boolean, pin: string): Promise<void> {
+  await native?.setFinderConfig(enabled, pin).catch(() => {});
+}
+
+/** The numbers the SIM-change alert texts (the owner's emergency contacts). */
+export async function setFinderNumbers(numbers: string[]): Promise<void> {
+  await native?.setFinderNumbers(numbers).catch(() => {});
+}
+
+/** Turns the SIM-change alert on/off natively (see SimWatch). */
+export async function setSimAlert(enabled: boolean): Promise<void> {
+  await native?.setSimAlert(enabled).catch(() => {});
+}
+
+/** Ask native to compare the SIM against its baseline now — called on app launch. */
+export async function checkSimChange(): Promise<void> {
+  await native?.checkSimChange().catch(() => {});
+}
+
+// ─── Hardened mode (device admin / device owner) ─────────────────────────────
+
+/** Whether Hardened mode is possible on this build (Android + module linked). */
+export const isHardenedSupported = native != null;
+
+export async function isDeviceAdminActive(): Promise<boolean> {
+  return (await native?.isDeviceAdminActive().catch(() => false)) ?? false;
+}
+
+export async function isDeviceOwner(): Promise<boolean> {
+  return (await native?.isDeviceOwner().catch(() => false)) ?? false;
+}
+
+/** Opens the system screen to approve RESQ as a device admin. */
+export async function requestDeviceAdmin(): Promise<void> {
+  await native?.requestDeviceAdmin().catch(() => {});
+}
+
+/** Opt-in for the remote WIPE command. */
+export async function setRemoteWipeAllowed(allowed: boolean): Promise<void> {
+  await native?.setRemoteWipeAllowed(allowed).catch(() => {});
+}
+
+/** Engine-only: hide the status bar during an SOS lockdown (Device Owner only). */
+export async function setStatusBarHidden(hidden: boolean): Promise<void> {
+  await native?.setStatusBarHidden(hidden).catch(() => {});
+}
+
 // ─── Lockdown during SOS (optional accessibility guard) ──────────────────────
 
 /** Whether the native guard exists on this build at all (Android only). */
@@ -163,6 +228,15 @@ export async function openAccessibilitySettings(): Promise<void> {
 /** Engine-only: active during an owner-triggered SOS when lockdown is on. */
 export async function setLockdownActive(active: boolean): Promise<void> {
   await native?.setGuardActive(active).catch(() => {});
+}
+
+/**
+ * Engine-only: block the phone's Settings app. Set true while RESQ is armed
+ * and "block Settings while armed" is on. No-op unless the owner has enabled
+ * the accessibility guard (same guard as the SOS lockdown).
+ */
+export async function setSettingsBlockActive(active: boolean): Promise<void> {
+  await native?.setSettingsBlockActive(active).catch(() => {});
 }
 
 export async function dismissCrashAlert(): Promise<void> {

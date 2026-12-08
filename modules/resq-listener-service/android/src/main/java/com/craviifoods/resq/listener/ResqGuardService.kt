@@ -7,20 +7,30 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Optional "lockdown during SOS" guard.
+ * Optional guard. It does two separate jobs, each behind its own switch and
+ * its own flag, so one can be on without the other:
  *
- * While an SOS the user triggered is active AND the user turned this on, it
- * resists the two quick ways an attacker silences a phone:
- *   - the power menu (long-press power → "Power off" / "Restart"), and
- *   - the quick-settings shade (where airplane mode, mobile data and location
- *     are toggled).
- * When either appears, the service sends BACK to dismiss it.
+ * 1. LOCKDOWN DURING SOS ([guardActive]). While an SOS the owner triggered is
+ *    active, it resists the two quick ways an attacker silences a phone:
+ *      - the power menu (long-press power → "Power off" / "Restart"), and
+ *      - the quick-settings shade (airplane mode, mobile data, location).
+ *    When either appears, the service sends BACK to dismiss it.
+ *
+ * 2. BLOCK SETTINGS WHILE ARMED ([blockSettingsActive]). While RESQ is armed,
+ *    it bounces anyone out of the phone's Settings app (back to the home
+ *    screen) — so a thief can't open Settings → App info → Force stop, turn off
+ *    Accessibility (and so disable this very guard), or flip data/location off.
+ *    Only the system Settings app is bounced; RESQ's own screens are never
+ *    touched, so the owner can still reach RESQ. To change system settings the
+ *    owner simply disarms first.
  *
  * Owner stays in control, always:
- *   - It is off by default and only the phone's owner can enable it.
- *   - It only acts while [guardActive] is true — set by the engine during an
- *     SOS the owner triggered, cleared the instant the owner enters the safety
- *     PIN (and cleared on the DURESS PIN too, so a forced "cancel" looks real).
+ *   - Both are off by default and only the phone's owner can enable them.
+ *   - Lockdown acts only while [guardActive] is true — set by the engine during
+ *     an SOS the owner triggered, cleared the instant the owner enters the
+ *     safety PIN (and cleared on the DURESS PIN too, so a forced "cancel" looks
+ *     real). The Settings block acts only while [blockSettingsActive] is true —
+ *     set by the engine whenever RESQ is armed with the block switched on.
  *   - It CANNOT block the hardware force-restart (hold power + volume-down),
  *     which no app can intercept — so nobody is ever truly locked out.
  *
@@ -34,10 +44,15 @@ class ResqGuardService : AccessibilityService() {
   companion object {
     private const val TAG = "ResqGuard"
     private const val SYSTEMUI = "com.android.systemui"
+    private const val SETTINGS = "com.android.settings"
 
     /** Set true by the engine only during an owner-triggered SOS with lockdown on. */
     @Volatile
     var guardActive = false
+
+    /** Set true by the engine while RESQ is armed with "block Settings while armed" on. */
+    @Volatile
+    var blockSettingsActive = false
 
     /** Whether the user has enabled our service in Settings → Accessibility. */
     fun isEnabled(context: Context): Boolean {
@@ -56,9 +71,21 @@ class ResqGuardService : AccessibilityService() {
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (!guardActive || event == null) return
+    if (event == null) return
     if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-    if (event.packageName?.toString() != SYSTEMUI) return
+    val pkg = event.packageName?.toString() ?: return
+
+    // Block Settings while armed: send HOME, not BACK — BACK only pops one
+    // Settings screen, so the attacker could keep navigating. HOME throws them
+    // fully out to the launcher.
+    if (blockSettingsActive && pkg == SETTINGS) {
+      Log.i(TAG, "bouncing settings app to home (armed)")
+      performGlobalAction(GLOBAL_ACTION_HOME)
+      return
+    }
+
+    // Lockdown during SOS: dismiss the power menu / quick-settings shade.
+    if (!guardActive || pkg != SYSTEMUI) return
 
     val cls = event.className?.toString() ?: ""
     // Don't fight the volume panel — that's our own volume-key trigger's UI,

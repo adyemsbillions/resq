@@ -80,6 +80,39 @@ export interface AppSettings {
    * safety PIN, and never fights the hardware force-restart.
    */
   lockdownDuringSos?: boolean;
+  /**
+   * While RESQ is armed, bounce anyone out of the phone's Settings app — so a
+   * thief can't open App info → Force stop, turn off the accessibility guard,
+   * or flip data/location off. Needs the same accessibility guard enabled. Off
+   * by default. Only the system Settings app is blocked (never RESQ's own
+   * screens); the owner reaches Settings again by disarming.
+   */
+  blockSettingsWhileArmed?: boolean;
+  /**
+   * Find-my-phone over SMS: while on, the phone replies to the owner's secret
+   * "RESQ FIND <code>" text with its location, even with mobile data off.
+   * Needs RECEIVE_SMS + SEND_SMS. Off by default. See findMyPhoneService.ts.
+   */
+  findMyPhoneEnabled?: boolean;
+  /**
+   * The secret locate code the owner texts to find this phone. Required before
+   * find-my-phone can be turned on. Anyone who knows it can locate this phone.
+   * TODO(security phase): move to SecureStore alongside the PINs.
+   */
+  findPin?: string;
+  /**
+   * SIM-change alert: if the SIM is swapped (usually after a theft), text the
+   * emergency contacts the new SIM's details and the phone's location. Needs
+   * READ_PHONE_STATE + SEND_SMS and at least one contact. Off by default.
+   * See SimWatch and findMyPhoneService.ts.
+   */
+  simChangeAlert?: boolean;
+  /**
+   * Hardened mode: allow the remote "RESQ WIPE <code>" SMS command to factory-
+   * reset this phone. Irreversible, so off by default and only works when RESQ
+   * is an active device admin. See ResqAdmin / hardenedService.ts.
+   */
+  remoteWipeAllowed?: boolean;
   /** App language — see src/i18n. Defaults to English. */
   language?: 'en' | 'pcm' | 'ha' | 'yo' | 'ig';
   /**

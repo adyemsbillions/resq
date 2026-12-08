@@ -19,6 +19,15 @@ import androidx.core.content.ContextCompat
 class ResqBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+
+    // A SIM swap almost always means a reboot (the slot needs the phone off),
+    // so boot is the moment to check — independent of whether RESQ was armed.
+    try {
+      SimWatch.check(context)
+    } catch (e: Exception) {
+      // Never let the SIM check stop the re-arm prompt below.
+    }
+
     if (!ResqListenerService.wasArmed(context)) return
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

@@ -7,6 +7,7 @@ import {
   cancelCrashCountdown,
   confirmSafe,
   configureLockdown,
+  configureSettingsBlock,
   configureMotionTriggers,
   configureListener,
   getEngineState,
@@ -20,7 +21,15 @@ import {
   type TriggerSource,
 } from '@/services/resqEngine';
 import { getSettings, updateSettings } from '@/services/settingsService';
-import { setDisguise, setServiceNotificationText } from '@/services/listenerService';
+import {
+  setDisguise,
+  setServiceNotificationText,
+  setFinderConfig,
+  setFinderNumbers,
+  setSimAlert,
+  checkSimChange,
+  setRemoteWipeAllowed,
+} from '@/services/listenerService';
 import { translate } from '@/i18n/translate';
 import { AppSettings, DEFAULT_SETTINGS, EmergencyContact, Incident } from '@/types';
 
@@ -150,6 +159,42 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     if (!ready) return;
     configureLockdown(!!settings.lockdownDuringSos);
   }, [ready, settings.lockdownDuringSos]);
+
+  useEffect(() => {
+    if (!ready) return;
+    configureSettingsBlock(!!settings.blockSettingsWhileArmed);
+  }, [ready, settings.blockSettingsWhileArmed]);
+
+  // Find-my-phone over SMS: keep the native receiver's config in step with
+  // settings. Permissions are requested in Settings when turning it on, not here.
+  useEffect(() => {
+    if (!ready) return;
+    void setFinderConfig(!!settings.findMyPhoneEnabled, settings.findPin ?? '');
+  }, [ready, settings.findMyPhoneEnabled, settings.findPin]);
+
+  // SIM-change alert: keep native in step with the switch, push the contacts it
+  // should text (read by the boot receiver with no running app), and check once
+  // on launch as a backup to the boot-time check.
+  useEffect(() => {
+    if (!ready) return;
+    void setSimAlert(!!settings.simChangeAlert);
+  }, [ready, settings.simChangeAlert]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void setFinderNumbers(contacts.map((c) => c.phone).filter(Boolean));
+  }, [ready, contacts]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void checkSimChange();
+  }, [ready]);
+
+  // Hardened mode: keep the remote-wipe opt-in in step with native.
+  useEffect(() => {
+    if (!ready) return;
+    void setRemoteWipeAllowed(!!settings.remoteWipeAllowed);
+  }, [ready, settings.remoteWipeAllowed]);
 
   // Hand this device's push token to the backend once the person is signed
   // in, so an admin has somewhere to send notifications. Re-runs if the
