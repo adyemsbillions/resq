@@ -204,6 +204,8 @@ export const en = {
   'settings.findCode': 'Locate code',
   'settings.simAlert': 'Alert me if the SIM changes',
   'settings.simAlertSub': 'Text your contacts the new number and location if the SIM is swapped',
+  'settings.theftAlert': 'Theft-moment alert',
+  'settings.theftAlertSub': 'Text your contacts a location if the phone is switched off or a SIM is pulled',
   'settings.findHelp': 'How to find this phone',
   'settings.findHelpSub': 'Show the text to send',
   'settings.findCompose': 'Locate a phone now',

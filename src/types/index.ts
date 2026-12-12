@@ -108,6 +108,13 @@ export interface AppSettings {
    */
   simChangeAlert?: boolean;
   /**
+   * Theft-moment alert: while armed, text the emergency contacts a location the
+   * instant the phone is switched off or a SIM is pulled — reacting in the
+   * seconds before it goes dark. Needs SEND_SMS, location and at least one
+   * contact. Off by default. See ResqAntiTheft.
+   */
+  theftMomentAlert?: boolean;
+  /**
    * Hardened mode: allow the remote "RESQ WIPE <code>" SMS command to factory-
    * reset this phone. Irreversible, so off by default and only works when RESQ
    * is an active device admin. See ResqAdmin / hardenedService.ts.

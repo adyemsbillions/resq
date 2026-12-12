@@ -213,6 +213,24 @@ export default function SettingsScreen() {
     if (!ok) Alert.alert(t('sim.permTitle'), t('sim.permBody'));
   };
 
+  const setTheftAlertSetting = async (value: boolean) => {
+    if (!value) {
+      await saveSettings({ theftMomentAlert: false });
+      return;
+    }
+    if (!isFindMyPhoneSupported) {
+      Alert.alert(t('find.unsupportedTitle'), t('find.unsupportedBody'));
+      return;
+    }
+    if (contacts.length === 0) {
+      Alert.alert(t('sim.needContactTitle'), t('sim.needContactBody'));
+      return;
+    }
+    const ok = await requestSimAlertPermissions();
+    await saveSettings({ theftMomentAlert: true });
+    if (!ok) Alert.alert(t('sim.permTitle'), t('sim.permBody'));
+  };
+
   const enableAdmin = async () => {
     await requestDeviceAdmin();
     // The approval happens on a system screen; re-read when the user is back.
@@ -444,6 +462,14 @@ export default function SettingsScreen() {
           subtitle={t('settings.simAlertSub')}
           switchValue={!!settings.simChangeAlert}
           onSwitch={setSimAlertSetting}
+        />
+        <ListRow
+          icon="power"
+          tone={settings.theftMomentAlert ? 'safe' : 'neutral'}
+          title={t('settings.theftAlert')}
+          subtitle={t('settings.theftAlertSub')}
+          switchValue={!!settings.theftMomentAlert}
+          onSwitch={setTheftAlertSetting}
         />
         <ListRow
           icon="help-circle"

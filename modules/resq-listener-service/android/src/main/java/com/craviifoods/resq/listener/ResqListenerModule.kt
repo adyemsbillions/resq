@@ -105,6 +105,11 @@ class ResqListenerModule : Module() {
       ResqListenerService.setSimAlert(context, enabled)
     }
 
+    /** Theft-moment alert on/off: texts a location on shutdown / SIM pull while armed (see ResqAntiTheft). */
+    AsyncFunction("setTheftAlert") { enabled: Boolean ->
+      ResqListenerService.setTheftAlert(context, enabled)
+    }
+
     /** Checks the SIM against the stored baseline now (JS calls this on launch, as a backup to boot). */
     AsyncFunction("checkSimChange") {
       SimWatch.check(context)

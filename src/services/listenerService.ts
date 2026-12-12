@@ -35,6 +35,7 @@ interface ListenerNativeModule {
   setFinderConfig(enabled: boolean, pin: string): Promise<void>;
   setFinderNumbers(numbers: string[]): Promise<void>;
   setSimAlert(enabled: boolean): Promise<void>;
+  setTheftAlert(enabled: boolean): Promise<void>;
   checkSimChange(): Promise<void>;
   isDeviceAdminActive(): Promise<boolean>;
   isDeviceOwner(): Promise<boolean>;
@@ -175,6 +176,14 @@ export async function setFinderNumbers(numbers: string[]): Promise<void> {
 /** Turns the SIM-change alert on/off natively (see SimWatch). */
 export async function setSimAlert(enabled: boolean): Promise<void> {
   await native?.setSimAlert(enabled).catch(() => {});
+}
+
+/**
+ * Theft-moment alert on/off (see ResqAntiTheft). While armed, texts the owner's
+ * contacts a location the instant the phone is switched off or a SIM is pulled.
+ */
+export async function setTheftAlert(enabled: boolean): Promise<void> {
+  await native?.setTheftAlert(enabled).catch(() => {});
 }
 
 /** Ask native to compare the SIM against its baseline now — called on app launch. */

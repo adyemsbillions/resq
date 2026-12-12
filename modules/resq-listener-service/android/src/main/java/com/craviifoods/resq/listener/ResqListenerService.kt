@@ -6,12 +6,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.telephony.TelephonyManager
+import android.util.Log
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
@@ -82,6 +86,11 @@ class ResqListenerService : Service() {
     private const val PREF_SIM_FP = "sim_fingerprint"
     // Hardened mode: whether the remote WIPE command is allowed (opt-in).
     private const val PREF_WIPE_ALLOWED = "remote_wipe"
+    // Theft-moment alert: burst the owner's contacts a location the instant the
+    // phone is switched off or a SIM is pulled while armed (see ResqAntiTheft).
+    private const val PREF_THEFT_ALERT = "theft_alert"
+
+    private const val TAG = "ResqListener"
 
     @Volatile
     var isRunning = false
@@ -149,6 +158,14 @@ class ResqListenerService : Service() {
     fun remoteWipeAllowed(context: Context): Boolean =
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_WIPE_ALLOWED, false)
 
+    /** Theft-moment alert on/off: texts a location on shutdown / SIM pull (see ResqAntiTheft). */
+    fun setTheftAlert(context: Context, enabled: Boolean) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_THEFT_ALERT, enabled).apply()
+    }
+
+    fun theftAlertEnabled(context: Context): Boolean =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_THEFT_ALERT, false)
+
     /** Set by the Expo module while JS is observing. */
     @Volatile
     var actionListener: ((String) -> Unit)? = null
@@ -185,6 +202,12 @@ class ResqListenerService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private var volumeTrigger: VolumeKeyTrigger? = null
   private var motionTrigger: MotionTrigger? = null
+  private var theftReceiver: BroadcastReceiver? = null
+
+  // Tracks SIM presence so the theft watch alerts only on the present→absent
+  // edge, not on every SIM_STATE_CHANGED (there are several during boot).
+  @Volatile
+  private var simWasPresent = true
 
   private fun applyMotionPrefs() {
     val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -284,6 +307,7 @@ class ResqListenerService : Service() {
     }
     instance = this
     applyMotionPrefs()
+    registerTheftWatch()
     isRunning = true
     setArmedFlag(this, true)
     return START_NOT_STICKY
@@ -295,6 +319,7 @@ class ResqListenerService : Service() {
     motionTrigger?.stop()
     motionTrigger = null
     if (instance === this) instance = null
+    unregisterTheftWatch()
     releaseWakeLock()
     isRunning = false
     super.onDestroy()
@@ -307,6 +332,7 @@ class ResqListenerService : Service() {
     motionTrigger?.stop()
     motionTrigger = null
     if (instance === this) instance = null
+    unregisterTheftWatch()
     releaseWakeLock()
     isRunning = false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -323,6 +349,55 @@ class ResqListenerService : Service() {
       PackageManager.PERMISSION_GRANTED ||
       ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
       PackageManager.PERMISSION_GRANTED
+
+  /**
+   * While armed, watch for the two theft-moment signals — the phone being
+   * switched off (ACTION_SHUTDOWN) and a SIM being pulled (SIM_STATE_CHANGED).
+   * Both are protected/implicit broadcasts a manifest receiver on modern
+   * Android wouldn't get, so they're registered dynamically here for as long as
+   * the service runs. Either one fires ResqAntiTheft.burst.
+   */
+  private fun registerTheftWatch() {
+    if (theftReceiver != null) return
+    val tm = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    simWasPresent = tm?.simState == TelephonyManager.SIM_STATE_READY
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context, intent: Intent) {
+        when (intent.action) {
+          Intent.ACTION_SHUTDOWN -> ResqAntiTheft.burst(ctx, ResqAntiTheft.Reason.SHUTDOWN)
+          "android.intent.action.SIM_STATE_CHANGED" -> {
+            val state = (ctx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)?.simState
+            if (simWasPresent && state == TelephonyManager.SIM_STATE_ABSENT) {
+              ResqAntiTheft.burst(ctx, ResqAntiTheft.Reason.SIM_REMOVED)
+            }
+            if (state == TelephonyManager.SIM_STATE_READY || state == TelephonyManager.SIM_STATE_ABSENT) {
+              simWasPresent = state == TelephonyManager.SIM_STATE_READY
+            }
+          }
+        }
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_SHUTDOWN)
+      addAction("android.intent.action.SIM_STATE_CHANGED")
+    }
+    try {
+      ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      theftReceiver = receiver
+    } catch (e: Exception) {
+      Log.w(TAG, "theft watch register failed", e)
+    }
+  }
+
+  private fun unregisterTheftWatch() {
+    theftReceiver?.let {
+      try {
+        unregisterReceiver(it)
+      } catch (e: Exception) {
+      }
+    }
+    theftReceiver = null
+  }
 
   private fun dispatch(action: String) {
     val listener = actionListener

@@ -35,6 +35,16 @@ internal object ResqLocation {
     return fresh ?: lastKnown(lm)
   }
 
+  /**
+   * The most recent cached fix, with no wait at all — for the shutdown path,
+   * where there's no time to ask for a fresh one before the phone powers down.
+   */
+  fun cached(context: Context): Location? {
+    if (!hasPermission(context)) return null
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    return lastKnown(lm)
+  }
+
   fun mapsUrl(location: Location): String = "https://maps.google.com/?q=${location.latitude},${location.longitude}"
 
   /** A human line: "Location (3 min ago) (within ~20 m): <url>", or a note when unavailable. */

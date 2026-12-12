@@ -27,6 +27,7 @@ import {
   setFinderConfig,
   setFinderNumbers,
   setSimAlert,
+  setTheftAlert,
   checkSimChange,
   setRemoteWipeAllowed,
 } from '@/services/listenerService';
@@ -179,6 +180,13 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     if (!ready) return;
     void setSimAlert(!!settings.simChangeAlert);
   }, [ready, settings.simChangeAlert]);
+
+  // Theft-moment alert: keep native in step with the switch. The burst itself
+  // fires from the armed foreground service (on shutdown / SIM pull).
+  useEffect(() => {
+    if (!ready) return;
+    void setTheftAlert(!!settings.theftMomentAlert);
+  }, [ready, settings.theftMomentAlert]);
 
   useEffect(() => {
     if (!ready) return;
