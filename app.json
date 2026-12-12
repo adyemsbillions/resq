@@ -37,9 +37,13 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.READ_CONTACTS",
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.SEND_SMS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_PHONE_STATE"
       ],
-      "package": "com.craviifoods.resQ"
+      "package": "com.craviifoods.resq",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "static",
@@ -47,11 +51,14 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/withResqBackground",
+      "./plugins/withDisguise",
+      "./plugins/withArmOnly",
       [
         "expo-splash-screen",
         {
           "backgroundColor": "#232323",
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/splash-blank.png",
           "imageWidth": 200,
           "resizeMode": "contain"
         }

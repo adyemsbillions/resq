@@ -1,0 +1,27 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.craviifoods.resq.listener'
+version = '1.0.0'
+
+android {
+  namespace "com.craviifoods.resq.listener"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    // Vosk loads its native library through JNA reflection — keep both if the
+    // app ever turns on minification.
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // HeadlessJsTaskContext — keeps JS timers running while backgrounded.
+  implementation 'com.facebook.react:react-android'
+  // Offline wake-phrase recognition (Apache 2.0). The English model lives in
+  // src/main/assets/model-en-us — fetch it with scripts/fetch-vosk-model.ps1.
+  implementation 'net.java.dev.jna:jna:5.18.1@aar'
+  implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+}

@@ -3,6 +3,7 @@ import * as SMS from 'expo-sms';
 import { EmergencyContact, AlertChannel, IncidentLocation } from '@/types';
 import { authHeaders } from '@/services/authService';
 import { locationMapsUrl } from '@/services/locationService';
+import { ensureSendSmsPermission, isDirectSmsSupported, sendDirectSms } from '@/services/directSmsService';
 
 export interface AlertOutcome {
   channel: AlertChannel;
@@ -18,11 +19,17 @@ const RETRY_DELAY_MS = 1200;
 export function buildAlertMessage(location: IncidentLocation | null, note?: string): string {
   const lines = ['RESQ SOS — this is an automated emergency alert.'];
   if (note) lines.push(note);
-  lines.push(
-    location
-      ? `Last known location: ${locationMapsUrl(location)}`
-      : 'Location was not available at the time of the alert.',
-  );
+  if (location) {
+    // captureLocation() may fall back to an earlier fix — say how old it is.
+    const ageMin = Math.round((Date.now() - location.capturedAt) / 60000);
+    const when =
+      ageMin < 2
+        ? 'now'
+        : `${new Date(location.capturedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, ${ageMin} min ago`;
+    lines.push(`Location (${when}): ${locationMapsUrl(location)}`);
+  } else {
+    lines.push('Location was not available yet — an update will follow as soon as it is.');
+  }
   lines.push('If you cannot reach this person, please call them or notify the authorities.');
   return lines.join('\n');
 }
@@ -139,32 +146,74 @@ export async function sendSilentAlert(params: {
     };
   }
 
-  if (!webhookUrl) {
-    return {
-      channel: 'local-only',
-      status: 'failed',
-      error: 'No delivery server configured. Sign in again, or set the webhook URL in Settings.',
-    };
+  const phones = recipients.map((c) => c.phone).filter(Boolean);
+
+  // 1) DEVICE-FIRST: send from the user's own SIM. This is free to RESQ (the
+  //    user's airtime pays for it, so it scales to a whole country without
+  //    draining one server balance), it works with no internet because SMS
+  //    rides the cellular network, and it arrives from a number the contact
+  //    recognises. Android-only; iOS/Expo Go skip straight to the relay.
+  let devicePartial = false;
+  // Contacts the phone couldn't reach (e.g. it ran out of airtime partway) —
+  // the only ones the server needs to text.
+  let serverRecipients = recipients;
+  if (isDirectSmsSupported && phones.length > 0) {
+    const granted = await ensureSendSmsPermission();
+    if (granted) {
+      const res = await sendDirectSms(phones, message);
+      if (res.status === 'ok') {
+        return { channel: 'device-sms', status: 'sent' };
+      }
+      devicePartial = res.status === 'partial';
+      if (devicePartial) {
+        const failed = new Set(res.failed);
+        serverRecipients = recipients.filter((c) => failed.has(c.phone));
+      }
+    }
   }
 
-  const result = await sendViaRelay(
-    webhookUrl,
-    {
-      type: 'sos-alert',
-      incidentId,
-      message,
-      location,
-      contacts: recipients.map((c) => ({ name: c.name, phone: c.phone, email: c.email })),
-      sentAt: Date.now(),
-    },
-    authToken,
-  );
+  // 2) SERVER RELAY FALLBACK (spends RESQ's own SMS credit, so it only runs when
+  //    the phone couldn't do it: iOS, no SIM, SMS permission declined, or a
+  //    device send that failed/partially failed).
+  if (webhookUrl) {
+    const result = await sendViaRelay(
+      webhookUrl,
+      {
+        type: 'sos-alert',
+        incidentId,
+        message,
+        location,
+        contacts: serverRecipients.map((c) => ({ name: c.name, phone: c.phone, email: c.email })),
+        sentAt: Date.now(),
+      },
+      authToken,
+    );
 
-  if (result.ok) return { channel: 'webhook', status: 'sent' };
+    if (result.ok) return { channel: 'webhook', status: 'sent' };
 
-  // Deliberately NOT falling back to the SMS composer here. A failed SOS is
-  // logged and surfaced in History, where the person can choose to send it
-  // themselves; silently swapping in a screen that needs a tap would be worse
-  // than useless in the situation this app exists for.
-  return { channel: 'local-only', status: 'failed', error: result.error };
+    if (devicePartial) {
+      return {
+        channel: 'device-sms',
+        status: 'partial',
+        error: 'Some alerts were sent from your phone; the server backup failed for the rest.',
+      };
+    }
+    return { channel: 'local-only', status: 'failed', error: result.error };
+  }
+
+  // 3) No server configured and the phone couldn't send either.
+  if (devicePartial) {
+    return {
+      channel: 'device-sms',
+      status: 'partial',
+      error: 'Only some alerts could be sent from your phone.',
+    };
+  }
+  return {
+    channel: 'local-only',
+    status: 'failed',
+    error: isDirectSmsSupported
+      ? 'Could not send from your phone, and no backup server is set. Allow SMS permission, or add a delivery server in Settings.'
+      : 'No delivery server configured. Sign in again, or set the webhook URL in Settings.',
+  };
 }

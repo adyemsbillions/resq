@@ -1,24 +1,38 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { useSilentRecorder } from '@/hooks/useSilentRecorder';
-import { useWakeWordListener } from '@/hooks/useWakeWordListener';
-import { sendSilentAlert, buildAlertMessage } from '@/services/alertService';
-import { alertRecipients, listContacts } from '@/services/contactsService';
-import { createIncident, listIncidents, updateIncident } from '@/services/incidentService';
-import { captureLocation } from '@/services/locationService';
-import {
-  ACTION_RECORD,
-  ACTION_SOS,
-  addNotificationActionListener,
-  dismissListeningNotification,
-  showListeningNotification,
-} from '@/services/notificationService';
-import { pulseFailed, pulseSosDelivered, pulseSosTriggered } from '@/services/feedbackService';
+import { listContacts } from '@/services/contactsService';
+import { listIncidents } from '@/services/incidentService';
 import { registerPushToken } from '@/services/pushService';
+import {
+  cancelCrashCountdown,
+  confirmSafe,
+  configureLockdown,
+  configureSettingsBlock,
+  configureMotionTriggers,
+  configureListener,
+  getEngineState,
+  setArmed,
+  startSilentRecording,
+  stopSilentRecording,
+  subscribeEngine,
+  toggleSilentRecording,
+  triggerSOS,
+  type SafeResult,
+  type TriggerSource,
+} from '@/services/resqEngine';
 import { getSettings, updateSettings } from '@/services/settingsService';
+import {
+  setDisguise,
+  setServiceNotificationText,
+  setFinderConfig,
+  setFinderNumbers,
+  setSimAlert,
+  setTheftAlert,
+  checkSimChange,
+  setRemoteWipeAllowed,
+} from '@/services/listenerService';
+import { translate } from '@/i18n/translate';
 import { AppSettings, DEFAULT_SETTINGS, EmergencyContact, Incident } from '@/types';
-
-type TriggerSource = 'voice' | 'manual' | 'notification';
 
 interface ResQContextValue {
   ready: boolean;
@@ -28,6 +42,14 @@ interface ResQContextValue {
   isListening: boolean;
   isRecording: boolean;
   listenerError: string | null;
+  /** An SOS is active and waiting for "I'm safe". */
+  sosActive: boolean;
+  /** Ends an active SOS. 'wrong-pin' if the safety PIN didn't match. */
+  confirmSafe: (pin: string) => Promise<SafeResult>;
+  /** Seconds left before a crash-detected SOS, or null. */
+  crashCountdown: number | null;
+  /** "I'm OK" — cancels a crash countdown. */
+  cancelCrashCountdown: () => void;
   refreshContacts: () => Promise<void>;
   refreshIncidents: () => Promise<void>;
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -40,20 +62,19 @@ interface ResQContextValue {
 
 const ResQContext = createContext<ResQContextValue | null>(null);
 
+/**
+ * The UI's view onto RESQ. The actual work — wake phrase, SOS, recording,
+ * arming — lives in services/resqEngine.ts, outside React, so it survives the
+ * component tree being unmounted when the app is swiped away. This provider
+ * only loads data for the screens, feeds settings into the engine and
+ * re-renders on engine state changes. Nothing here stops on unmount.
+ */
 export function ResQProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const activeRecordingIncidentId = useRef<string | null>(null);
-  // true when the current recording is attached to an existing incident
-  // (auto-record-on-SOS) rather than being its own standalone recording —
-  // see stopSilentRecording below for why this matters.
-  const activeRecordingIsAttached = useRef(false);
-  // Guards against one spoken phrase firing several overlapping SOS sends.
-  const sosInFlight = useRef(false);
-  const recordToggleInFlight = useRef(false);
-  const recorder = useSilentRecorder();
+  const engine = useSyncExternalStore(subscribeEngine, getEngineState);
 
   const refreshContacts = useCallback(async () => setContacts(await listContacts()), []);
   const refreshIncidents = useCallback(async () => setIncidents(await listIncidents()), []);
@@ -72,233 +93,116 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // The engine bumps this whenever it writes an incident — including from the
+  // background, before this provider even existed.
+  useEffect(() => {
+    if (ready) void refreshIncidents();
+  }, [ready, engine.incidentsVersion, refreshIncidents]);
+
   const saveSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const next = await updateSettings(patch);
     setSettings(next);
   }, []);
 
-  const startSilentRecordingInternal = useCallback(
-    async (source: TriggerSource, existingIncidentId?: string) => {
-      const attached = !!existingIncidentId;
-      const incidentId =
-        existingIncidentId ??
-        (
-          await createIncident({
-            kind: 'recording',
-            triggeredBy: source,
-            location: await captureLocation(),
-            notifiedContactIds: [],
-            status: 'pending',
-          })
-        ).id;
-      activeRecordingIncidentId.current = incidentId;
-      activeRecordingIsAttached.current = attached;
-      const started = await recorder.start();
-      if (!started) {
-        if (!attached) {
-          await updateIncident(incidentId, {
-            status: 'failed',
-            error: 'The microphone could not be opened. Check that RESQ still has microphone permission, and that no other app is using it.',
-          });
-        }
-        await refreshIncidents();
-        activeRecordingIncidentId.current = null;
-        activeRecordingIsAttached.current = false;
-        return;
-      }
-      await refreshIncidents();
-    },
-    [recorder, refreshIncidents],
-  );
-
-  const triggerSOS = useCallback(
-    async (source: TriggerSource, note?: string) => {
-      // The wake phrase can match on several interim transcripts in a row.
-      // Without this guard each one starts its own SOS, so contacts get a
-      // burst of duplicate texts off a single spoken sentence.
-      if (sosInFlight.current) {
-        console.warn('[resq] SOS already in flight — ignoring duplicate trigger');
-        return;
-      }
-      sosInFlight.current = true;
-
-      // Fire immediately, before any network or GPS work — this is the
-      // confirmation that the phrase registered, and it has to arrive while
-      // the person is still wondering whether it worked.
-      void pulseSosTriggered();
-
-      try {
-        const recipients = alertRecipients(contacts);
-
-        // Log the incident before anything that can block, so a crash or a
-        // dead network still leaves a record of the attempt.
-        const incident = await createIncident({
-          kind: 'sos',
-          triggeredBy: source,
-          location: null,
-          note,
-          notifiedContactIds: recipients.map((c) => c.id),
-          status: 'pending',
-        });
-        await refreshIncidents();
-
-        // Start recording and fetch the location CONCURRENTLY. Recording
-        // used to wait until after the alert had been sent, which meant a
-        // slow GPS fix cost us the first several seconds of audio — exactly
-        // the seconds that matter most.
-        const recordingStarted =
-          settings.autoRecordOnSos && !recorder.isRecording
-            ? startSilentRecordingInternal(source, incident.id)
-            : Promise.resolve();
-
-        const location = await captureLocation();
-        if (location) await updateIncident(incident.id, { location });
-
-        const message = buildAlertMessage(location, note);
-        const outcome = await sendSilentAlert({
-          webhookUrl: settings.webhookUrl,
-          recipients,
-          message,
-          location,
-          incidentId: incident.id,
-          authToken: settings.authToken,
-        });
-
-        await updateIncident(incident.id, {
-          status: outcome.status,
-          channel: outcome.channel,
-          error: outcome.error,
-        });
-
-        // Distinct second buzz once the outcome is known, so the person can
-        // tell "sent" from "failed" without unlocking the phone.
-        if (outcome.status === 'sent') {
-          pulseSosDelivered();
-        } else {
-          pulseFailed();
-        }
-
-        await recordingStarted;
-        await refreshIncidents();
-      } finally {
-        sosInFlight.current = false;
-      }
-    },
-    [
-      contacts,
-      settings,
-      recorder.isRecording,
-      refreshIncidents,
-      startSilentRecordingInternal,
-    ],
-  );
-
-  const startSilentRecording = useCallback(
-    (source: TriggerSource) => startSilentRecordingInternal(source),
-    [startSilentRecordingInternal],
-  );
-
-  const stopSilentRecording = useCallback(async () => {
-    const incidentId = activeRecordingIncidentId.current;
-    if (!incidentId) return;
-    const attached = activeRecordingIsAttached.current;
-    const result = await recorder.stop(incidentId);
-    if (result) {
-      // When this recording is attached to an existing SOS incident, only
-      // add the recording fields — overwriting `status` here used to stomp
-      // the SOS's own delivery outcome (sent/failed/partial) with 'saved',
-      // silently losing whether the alert itself actually went out.
-      await updateIncident(
-        incidentId,
-        attached
-          ? { recordingUri: result.uri, recordingDurationMs: result.durationMs }
-          : { status: 'saved', recordingUri: result.uri, recordingDurationMs: result.durationMs },
-      );
-    } else if (!attached) {
-      await updateIncident(incidentId, {
-        status: 'failed',
-        error: 'The recording stopped but no audio file was produced, so there was nothing to save.',
-      });
-    }
-    activeRecordingIncidentId.current = null;
-    activeRecordingIsAttached.current = false;
-    await refreshIncidents();
-  }, [recorder, refreshIncidents]);
-
-  /**
-   * What the record phrase actually does. Saying it once starts a silent
-   * recording; saying it again stops and saves that recording. Previously
-   * the phrase only ever *started* one, so saying it a second time abandoned
-   * the in-progress recording and opened a second incident on top of it —
-   * there was no spoken way to finish a recording at all.
-   */
-  const toggleSilentRecording = useCallback(
-    async (source: TriggerSource) => {
-      if (recordToggleInFlight.current) return;
-      recordToggleInFlight.current = true;
-      try {
-        if (activeRecordingIncidentId.current) {
-          await stopSilentRecording();
-        } else {
-          await startSilentRecordingInternal(source);
-        }
-      } finally {
-        recordToggleInFlight.current = false;
-      }
-    },
-    [startSilentRecordingInternal, stopSilentRecording],
-  );
-
-  // The speech-recognition event handlers capture their callbacks once, so
-  // they're dispatched through a ref that's refreshed every render. Passing
-  // the functions directly meant the listener kept calling whichever version
-  // existed on first render — closed over empty contacts and default
-  // settings, since both load asynchronously after mount.
-  // Synced in an effect, not assigned during render — writing a ref mid-render
-  // is an impure render, and this app builds with React Compiler enabled.
-  const phraseActions = useRef({
-    triggerSOS,
-    toggleSilentRecording,
-    startSilentRecording,
-    stopSilentRecording,
-  });
+  // Feed settings into the engine. Both calls are idempotent, so re-running
+  // them when the UI remounts after a swipe-away changes nothing.
   useEffect(() => {
-    phraseActions.current = {
-      triggerSOS,
-      toggleSilentRecording,
-      startSilentRecording,
-      stopSilentRecording,
-    };
-  });
+    if (!ready) return;
+    configureListener({
+      enabled: settings.wakeListeningEnabled,
+      sosPhrase: settings.sosPhrase,
+      recordPhrase: settings.recordPhrase,
+      stopPhrase: settings.stopPhrase,
+      sensitivity: settings.phraseSensitivity,
+    });
+  }, [
+    ready,
+    settings.wakeListeningEnabled,
+    settings.sosPhrase,
+    settings.recordPhrase,
+    settings.stopPhrase,
+    settings.phraseSensitivity,
+  ]);
 
-  const handleSosPhrase = useCallback(() => {
-    phraseActions.current.triggerSOS('voice');
-  }, []);
+  // The permanent background notification, in the person's language. Declared
+  // before the arming effect so the service starts with the right text.
+  useEffect(() => {
+    if (!ready) return;
+    setServiceNotificationText(
+      translate(settings.language, 'service.title'),
+      translate(settings.language, 'service.body'),
+    );
+  }, [ready, settings.language]);
 
-  // The record phrase only ever starts, and the stop phrase only ever stops.
-  // Two distinct phrases beat one toggle here: under stress you shouldn't
-  // have to remember whether you're currently recording to know what saying
-  // the phrase will do.
-  const handleRecordPhrase = useCallback(() => {
-    if (activeRecordingIncidentId.current) return;
-    phraseActions.current.startSilentRecording('voice');
-  }, []);
+  // Disguise: launcher icon/name + a plain notification with no SOS buttons.
+  useEffect(() => {
+    if (!ready) return;
+    void setDisguise(
+      !!settings.disguise,
+      translate(settings.language, 'disguise.notifTitle'),
+      translate(settings.language, 'disguise.notifBody'),
+    );
+  }, [ready, settings.disguise, settings.language]);
 
-  const handleStopPhrase = useCallback(() => {
-    if (!activeRecordingIncidentId.current) return;
-    phraseActions.current.stopSilentRecording();
-  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    setArmed(settings.wakeListeningEnabled, settings.authToken);
+  }, [ready, settings.wakeListeningEnabled, settings.authToken]);
 
-  const { isListening, error: listenerError } = useWakeWordListener({
-    enabled: settings.wakeListeningEnabled,
-    sosPhrase: settings.sosPhrase,
-    recordPhrase: settings.recordPhrase,
-    stopPhrase: settings.stopPhrase,
-    sensitivity: settings.phraseSensitivity,
-    onSosPhrase: handleSosPhrase,
-    onRecordPhrase: handleRecordPhrase,
-    onStopPhrase: handleStopPhrase,
-  });
+  // Shake-to-SOS and crash detection run natively inside the background
+  // service, so they work with the screen off; the switches are persisted there.
+  useEffect(() => {
+    if (!ready) return;
+    configureMotionTriggers(!!settings.shakeToSos, !!settings.crashDetection);
+  }, [ready, settings.shakeToSos, settings.crashDetection]);
+
+  useEffect(() => {
+    if (!ready) return;
+    configureLockdown(!!settings.lockdownDuringSos);
+  }, [ready, settings.lockdownDuringSos]);
+
+  useEffect(() => {
+    if (!ready) return;
+    configureSettingsBlock(!!settings.blockSettingsWhileArmed);
+  }, [ready, settings.blockSettingsWhileArmed]);
+
+  // Find-my-phone over SMS: keep the native receiver's config in step with
+  // settings. Permissions are requested in Settings when turning it on, not here.
+  useEffect(() => {
+    if (!ready) return;
+    void setFinderConfig(!!settings.findMyPhoneEnabled, settings.findPin ?? '');
+  }, [ready, settings.findMyPhoneEnabled, settings.findPin]);
+
+  // SIM-change alert: keep native in step with the switch, push the contacts it
+  // should text (read by the boot receiver with no running app), and check once
+  // on launch as a backup to the boot-time check.
+  useEffect(() => {
+    if (!ready) return;
+    void setSimAlert(!!settings.simChangeAlert);
+  }, [ready, settings.simChangeAlert]);
+
+  // Theft-moment alert: keep native in step with the switch. The burst itself
+  // fires from the armed foreground service (on shutdown / SIM pull).
+  useEffect(() => {
+    if (!ready) return;
+    void setTheftAlert(!!settings.theftMomentAlert);
+  }, [ready, settings.theftMomentAlert]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void setFinderNumbers(contacts.map((c) => c.phone).filter(Boolean));
+  }, [ready, contacts]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void checkSimChange();
+  }, [ready]);
+
+  // Hardened mode: keep the remote-wipe opt-in in step with native.
+  useEffect(() => {
+    if (!ready) return;
+    void setRemoteWipeAllowed(!!settings.remoteWipeAllowed);
+  }, [ready, settings.remoteWipeAllowed]);
 
   // Hand this device's push token to the backend once the person is signed
   // in, so an admin has somewhere to send notifications. Re-runs if the
@@ -309,38 +213,19 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
     registerPushToken(settings.authToken).catch(() => {});
   }, [ready, settings.authToken]);
 
-  // Keep the "RESQ is listening" notification (with manual-trigger action
-  // buttons) in sync with whether wake-word listening is turned on.
-  useEffect(() => {
-    if (settings.wakeListeningEnabled) {
-      showListeningNotification();
-    } else {
-      dismissListeningNotification();
-    }
-  }, [settings.wakeListeningEnabled]);
-
-  useEffect(() => {
-    const unsubscribe = addNotificationActionListener((action) => {
-      if (action === ACTION_SOS) {
-        phraseActions.current.triggerSOS('notification');
-      } else if (action === ACTION_RECORD) {
-        // Same toggle semantics as the spoken phrase, so the notification
-        // button can also stop a recording it started.
-        phraseActions.current.toggleSilentRecording('notification');
-      }
-    });
-    return unsubscribe;
-  }, []);
-
   const value = useMemo<ResQContextValue>(
     () => ({
       ready,
       settings,
       contacts,
       incidents,
-      isListening,
-      isRecording: recorder.isRecording,
-      listenerError,
+      isListening: engine.isListening,
+      isRecording: engine.isRecording,
+      listenerError: engine.listenerError,
+      sosActive: engine.sosActive,
+      confirmSafe,
+      crashCountdown: engine.crashCountdown,
+      cancelCrashCountdown,
       refreshContacts,
       refreshIncidents,
       saveSettings,
@@ -354,16 +239,14 @@ export function ResQProvider({ children }: { children: React.ReactNode }) {
       settings,
       contacts,
       incidents,
-      isListening,
-      recorder.isRecording,
-      listenerError,
+      engine.isListening,
+      engine.isRecording,
+      engine.listenerError,
+      engine.sosActive,
+      engine.crashCountdown,
       refreshContacts,
       refreshIncidents,
       saveSettings,
-      triggerSOS,
-      startSilentRecording,
-      stopSilentRecording,
-      toggleSilentRecording,
     ],
   );
 

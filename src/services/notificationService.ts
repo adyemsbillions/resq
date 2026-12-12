@@ -90,6 +90,22 @@ export async function ensureNotificationPermission(): Promise<boolean> {
   return requested.granted;
 }
 
+/**
+ * Reads the current notification permission without prompting — for the
+ * permission centre. 'unsupported' when the module isn't available (Expo Go).
+ */
+export async function getNotificationStatus(): Promise<'granted' | 'denied' | 'undetermined' | 'unsupported'> {
+  const Notifications = getNotifications();
+  if (!Notifications) return 'unsupported';
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return 'granted';
+    return current.canAskAgain ? 'undetermined' : 'denied';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 export async function registerResqCategory(): Promise<void> {
   const Notifications = getNotifications();
   if (!Notifications) return;
@@ -123,6 +139,28 @@ export async function showListeningNotification(): Promise<void> {
       ...(Platform.OS === 'android' ? { channelId: RESQ_CHANNEL_ID } : null),
       sticky: Platform.OS === 'android',
       autoDismiss: false,
+    },
+    trigger: null,
+  });
+}
+
+/**
+ * Fires a one-off local notification to the user's own phone. Used for tamper
+ * warnings (e.g. "location was turned off while armed"). No-ops safely when
+ * notifications aren't available. This never reaches emergency contacts — it
+ * is only ever shown on this device.
+ */
+export async function presentLocalAlert(title: string, body: string): Promise<void> {
+  const Notifications = getNotifications();
+  if (!Notifications) return;
+  const granted = await ensureNotificationPermission();
+  if (!granted) return;
+  await ensureAndroidChannel(Notifications);
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      ...(Platform.OS === 'android' ? { channelId: RESQ_CHANNEL_ID } : null),
     },
     trigger: null,
   });

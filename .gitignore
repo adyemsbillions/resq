@@ -45,3 +45,12 @@ example
 # real backend credentials (DB password, eBulkSMS key) — never commit these;
 # see backend/php/config.example.php for the template that IS committed
 backend/php/config.php
+
+# built APKs (large binaries — share them outside git)
+*.apk
+
+# native build output of the local Expo modules
+modules/*/android/build/
+
+# offline speech model (~68 MB) — fetch with scripts/fetch-vosk-model.ps1
+modules/resq-listener-service/android/src/main/assets/model-en-us/

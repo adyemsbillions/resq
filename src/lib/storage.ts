@@ -10,6 +10,8 @@ const KEYS = {
   contacts: '@resq/contacts',
   incidents: '@resq/incidents',
   settings: '@resq/settings',
+  activeSos: '@resq/active-sos',
+  lastLocation: '@resq/last-location',
 } as const;
 
 export type StorageKey = keyof typeof KEYS;

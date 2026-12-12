@@ -6,6 +6,7 @@ import { Animated, Pressable, StyleSheet, View, useWindowDimensions } from 'reac
 import { ThemedText } from '@/components/themed-text';
 import { Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useT } from '@/i18n';
 
 const HOLD_MS = 1400;
 const MAX_SIZE = 208;
@@ -25,6 +26,7 @@ interface Props {
  */
 export function StatusRing({ onTrigger, busy }: Props) {
   const theme = useTheme();
+  const t = useT();
   const { width } = useWindowDimensions();
   const SIZE = Math.round(Math.min(MAX_SIZE, Math.max(MIN_SIZE, width * 0.56)));
   const progress = useRef(new Animated.Value(0)).current;
@@ -92,7 +94,7 @@ export function StatusRing({ onTrigger, busy }: Props) {
         onPressIn={startHold}
         onPressOut={cancelHold}
         accessibilityRole="button"
-        accessibilityLabel="Hold to send an SOS alert"
+        accessibilityLabel={t('ring.a11y')}
         style={[
           styles.outer,
           {
@@ -125,7 +127,7 @@ export function StatusRing({ onTrigger, busy }: Props) {
             type="small"
             numberOfLines={1}
             style={{ color: holding ? theme.onDanger : theme.danger, textAlign: 'center' }}>
-            {busy ? 'Sending…' : holding ? 'Keep holding…' : 'Hold to send'}
+            {busy ? t('ring.sending') : holding ? t('ring.keepHolding') : t('ring.hold')}
           </ThemedText>
         </View>
       </Pressable>

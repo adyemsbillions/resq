@@ -10,6 +10,7 @@ import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useResQ } from '@/context/ResQProvider';
 import { useTheme } from '@/hooks/use-theme';
 import { requestOtp, RESQ_RELAY_URL, verifyOtp } from '@/services/authService';
+import { useT } from '@/i18n';
 
 type Step = 'phone' | 'code';
 
@@ -24,6 +25,7 @@ type Step = 'phone' | 'code';
 export function LoginSheet({ visible }: { visible: boolean }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
+  const t = useT();
   const { settings, saveSettings } = useResQ();
   const [step, setStep] = useState<Step>('phone');
   const [phone, setPhone] = useState('');
@@ -52,7 +54,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
 
   const sendCode = async () => {
     if (!phone.trim()) {
-      setError('Enter your phone number.');
+      setError(t('login.errPhone'));
       return;
     }
     setSending(true);
@@ -60,7 +62,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
     const result = await requestOtp(phone.trim());
     setSending(false);
     if (!result.ok) {
-      setError(result.error ?? 'Could not send the code.');
+      setError(result.error ?? t('login.errSend'));
       return;
     }
     setStep('code');
@@ -74,7 +76,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
     const result = await requestOtp(phone.trim());
     setSending(false);
     if (!result.ok) {
-      setError(result.error ?? 'Could not send the code.');
+      setError(result.error ?? t('login.errSend'));
       return;
     }
     startCooldown();
@@ -82,7 +84,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
 
   const verify = async () => {
     if (!code.trim()) {
-      setError('Enter the code we sent you.');
+      setError(t('login.errCode'));
       return;
     }
     setVerifying(true);
@@ -90,7 +92,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
     const result = await verifyOtp(phone.trim(), code.trim());
     setVerifying(false);
     if (!result.ok || !result.token) {
-      setError(result.error ?? 'Incorrect code.');
+      setError(result.error ?? t('login.errWrong'));
       return;
     }
     await saveSettings({
@@ -147,12 +149,12 @@ export function LoginSheet({ visible }: { visible: boolean }) {
             </View>
 
             <ThemedText type="title" style={styles.title} numberOfLines={2}>
-              {step === 'phone' ? 'Verify your\nphone number' : 'Enter the\ncode'}
+              {step === 'phone' ? t('login.titlePhone') : t('login.titleCode')}
             </ThemedText>
             <ThemedText themeColor="textSecondary" style={styles.subtitle}>
               {step === 'phone'
-                ? 'RESQ signs you in with your phone number and no password. We only use it to send your SOS alerts and to text you a one-time code.'
-                : `We sent a code by SMS to ${phone.trim()}.`}
+                ? t('login.bodyPhone')
+                : t('login.bodyCode', { phone: phone.trim() })}
             </ThemedText>
 
             {step === 'phone' ? (
@@ -172,7 +174,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
                 <TextInput
                   value={code}
                   onChangeText={setCode}
-                  placeholder="6-digit code"
+                  placeholder={t('login.codePh')}
                   placeholderTextColor={theme.textSecondary}
                   keyboardType="number-pad"
                   autoFocus
@@ -181,7 +183,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
                 />
                 <Pressable onPress={resend} disabled={cooldown > 0 || sending} hitSlop={8}>
                   <ThemedText type="small" style={{ color: cooldown > 0 ? theme.textSecondary : theme.safe }}>
-                    {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
+                    {cooldown > 0 ? t('login.resendIn', { seconds: cooldown }) : t('login.resend')}
                   </ThemedText>
                 </Pressable>
                 <Pressable
@@ -192,7 +194,7 @@ export function LoginSheet({ visible }: { visible: boolean }) {
                   }}
                   hitSlop={8}>
                   <ThemedText type="small" themeColor="textSecondary">
-                    Change phone number
+                    {t('login.changeNumber')}
                   </ThemedText>
                 </Pressable>
               </View>
@@ -210,11 +212,11 @@ export function LoginSheet({ visible }: { visible: boolean }) {
               label={
                 step === 'phone'
                   ? sending
-                    ? 'Sending…'
-                    : 'Send code'
+                    ? t('login.sending')
+                    : t('login.sendCode')
                   : verifying
-                    ? 'Verifying…'
-                    : 'Verify & continue'
+                    ? t('login.verifying')
+                    : t('login.verify')
               }
               variant="safe"
               icon="arrow-forward"

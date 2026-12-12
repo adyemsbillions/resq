@@ -2,89 +2,59 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Shadows, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useT, type MessageKey } from '@/i18n';
 import { Incident } from '@/types';
-import { locationMapsUrl } from '@/services/locationService';
-import * as Linking from 'expo-linking';
 
 const KIND_ICON: Record<Incident['kind'], keyof typeof Ionicons.glyphMap> = {
-  sos: 'warning',
+  sos: 'alert',
   recording: 'mic',
   report: 'document-text',
 };
 
 /**
- * Status wording depends on what kind of incident it is. A recording that is
- * still running was reading "Sending…" and a recording whose file could not be
- * found read "Failed — logged locally", both of which describe an SOS, not a
- * recording — and neither told you what had actually gone wrong.
+ * Status wording depends on the kind of incident: "Sending…" describes an SOS,
+ * not a recording that's still running.
  */
-function statusLabel(incident: Incident): string {
+export function incidentStatusKey(incident: Incident): MessageKey {
   const { kind, status } = incident;
-
-  if (kind === 'recording') {
-    switch (status) {
-      case 'pending': return 'Recording now…';
-      case 'saved': return 'Saved to this phone';
-      case 'sent': return 'Saved to this phone';
-      case 'partial': return 'Saved, with problems';
-      case 'failed': return 'Recording failed';
-    }
-  }
-
-  if (kind === 'report') {
-    switch (status) {
-      case 'pending': return 'Sending report…';
-      case 'sent': return 'Report sent';
-      case 'partial': return 'Report partly sent';
-      case 'saved': return 'Report saved';
-      case 'failed': return 'Report not sent';
-    }
-  }
-
-  switch (status) {
-    case 'pending': return 'Sending…';
-    case 'sent': return 'Delivered to your contacts';
-    case 'partial': return 'Partly delivered';
-    case 'saved': return 'Saved';
-    case 'failed': return 'Not delivered';
-  }
+  if (kind === 'sos' && incident.resolvedAt) return 'incident.status.sos.resolved';
+  return `incident.status.${kind}.${status}`;
 }
 
 export function IncidentRow({ incident, onPress }: { incident: Incident; onPress?: () => void }) {
   const theme = useTheme();
-  const statusColor =
-    incident.status === 'sent' || incident.status === 'saved'
-      ? theme.safe
-      : incident.status === 'failed'
-        ? theme.danger
-        : theme.textSecondary;
+  const t = useT();
+
+  const isSos = incident.kind === 'sos';
+  const failed = incident.status === 'failed';
+  const ok = incident.status === 'sent' || incident.status === 'saved';
+  const statusColor = ok ? theme.safe : failed ? theme.danger : theme.textSecondary;
 
   return (
-    <Pressable onPress={onPress} style={[styles.row, { borderColor: theme.border }]}>
-      <View style={[styles.iconWrap, { backgroundColor: theme.dangerSoft }]}>
-        <Ionicons name={KIND_ICON[incident.kind]} size={18} color={theme.danger} />
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.row, { borderColor: theme.hairline, opacity: pressed ? 0.6 : 1 }]}>
+      <View style={[styles.iconWrap, { backgroundColor: isSos ? theme.dangerSoft : theme.surfaceSunken }]}>
+        <Ionicons name={KIND_ICON[incident.kind]} size={18} color={isSos ? theme.danger : theme.text} />
       </View>
       <View style={styles.info}>
-        <ThemedText type="smallBold" numberOfLines={1} ellipsizeMode="tail">
-          {incident.kind === 'sos' ? 'SOS alert' : incident.kind === 'recording' ? 'Silent recording' : 'Police report'}
+        <ThemedText type="smallBold" numberOfLines={1}>
+          {t(`incident.kind.${incident.kind}`)}
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} ellipsizeMode="tail">
-          {new Date(incident.createdAt).toLocaleString()} · via {incident.triggeredBy}
-        </ThemedText>
-        <ThemedText type="small" numberOfLines={1} style={{ color: statusColor }}>
-          {statusLabel(incident)}
+        <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
+          {new Date(incident.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ·{' '}
+          {t(`incident.via.${incident.triggeredBy}`)}
         </ThemedText>
       </View>
-      {incident.location ? (
-        <Pressable
-          hitSlop={10}
-          onPress={() => Linking.openURL(locationMapsUrl(incident.location!))}
-          style={styles.mapButton}>
-          <Ionicons name="location-outline" size={20} color={theme.text} />
-        </Pressable>
-      ) : null}
+      <View style={styles.right}>
+        <ThemedText type="caption" numberOfLines={1} style={{ color: statusColor, fontWeight: '700' }}>
+          {t(incidentStatusKey(incident))}
+        </ThemedText>
+        <Ionicons name="chevron-forward" size={16} color={theme.textTertiary} />
+      </View>
     </Pressable>
   );
 }
@@ -97,19 +67,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.three,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadows.card,
-  },
-  info: {
-    flex: 1,
-    gap: 2,
-  },
-  mapButton: {
-    padding: Spacing.one,
-  },
+  iconWrap: { width: 40, height: 40, borderRadius: Radius.medium, alignItems: 'center', justifyContent: 'center' },
+  info: { flex: 1, minWidth: 0, gap: 2 },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '45%' },
 });

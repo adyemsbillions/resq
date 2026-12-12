@@ -1,0 +1,82 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- A microphone foreground service is the only supported way for a normal
+       Android app to keep the mic open while backgrounded / screen off. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Location from the background (a voice- or volume-triggered SOS) is only
+       allowed to a foreground service that also declares the location type. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Lets the crash "Are you OK?" alert light the screen; Android 14+ may
+       limit this to a heads-up notification, which still works. -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <!-- Find-my-phone over SMS: hear the owner's coded "RESQ FIND <code>" text
+       (RECEIVE_SMS) and text the location back (SEND_SMS). Play-restricted —
+       for the direct-APK build only. -->
+  <uses-permission android:name="android.permission.RECEIVE_SMS" />
+  <uses-permission android:name="android.permission.SEND_SMS" />
+  <!-- SIM-change alert: notice when the SIM is swapped and read what the OS
+       still exposes about the new SIM (carrier, and the number where allowed). -->
+  <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+  <application>
+    <service
+      android:name="com.craviifoods.resq.listener.ResqListenerService"
+      android:exported="false"
+      android:foregroundServiceType="microphone|location" />
+
+    <receiver
+      android:name="com.craviifoods.resq.listener.ResqBootReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Find-my-phone over SMS. Manifest-registered so it wakes RESQ even when
+         nothing is running. The BROADCAST_SMS permission means only the system
+         can deliver to it, and it acts only on a text carrying the owner's
+         secret locate code. -->
+    <receiver
+      android:name="com.craviifoods.resq.listener.ResqSmsCommandReceiver"
+      android:exported="true"
+      android:permission="android.permission.BROADCAST_SMS">
+      <intent-filter android:priority="999">
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Hardened mode. Device admin backs the remote LOCK / WIPE commands; the
+         owner can further make RESQ Device Owner (one-time adb) to turn location
+         on remotely and disable the status bar during an SOS. -->
+    <receiver
+      android:name="com.craviifoods.resq.listener.ResqDeviceAdminReceiver"
+      android:permission="android.permission.BIND_DEVICE_ADMIN"
+      android:exported="true">
+      <meta-data
+        android:name="android.app.device_admin"
+        android:resource="@xml/resq_device_admin" />
+      <intent-filter>
+        <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Optional "lockdown during SOS" guard. Only the user can enable it, in
+         Settings → Accessibility, and it only acts during an active SOS. -->
+    <service
+      android:name="com.craviifoods.resq.listener.ResqGuardService"
+      android:exported="false"
+      android:label="RESQ Safety Guard"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/resq_accessibility_config" />
+    </service>
+  </application>
+</manifest>
